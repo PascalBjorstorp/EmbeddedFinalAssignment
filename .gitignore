@@ -1,0 +1,15 @@
+VitisFiles/_ide
+VitisFiles/.rigel_lopper*
+
+
+VitisFiles/application/_ide
+VitisFiles/application/DataTransmitter
+
+VitisFiles/platform/_ide
+VitisFiles/platform/.rigel_lopper
+VitisFiles/platform/DataFetcher
+
+Vivado
+
+
+*.pyc
