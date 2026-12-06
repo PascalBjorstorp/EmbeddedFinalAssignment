@@ -65,7 +65,7 @@ BEGIN
    BEGIN
       IF (rst = '1') THEN
          current_state <= s0;
-         address_index <= 0;
+         address_index <= 13;
          statusReg <= "00";
          accel <= (others => '0');
          gyro <= (others => '0');
@@ -103,7 +103,7 @@ BEGIN
                   END IF;
                END IF;
             WHEN s4 =>
-               NULL;
+               address_index <= 13;
             WHEN OTHERS =>
                NULL;
          END CASE;
@@ -118,7 +118,7 @@ BEGIN
       CASE current_state IS
       ------------------------------------------------------------------
       WHEN s0 =>
-         IF ((statusReg(0) = '1') OR (statusReg(1) = '1')) THEN
+         IF statusReg = "11" THEN
             next_state <= s1;
          ELSE
             next_state <= s0;
@@ -159,7 +159,7 @@ BEGIN
    END PROCESS nextstate;
 
    ----------------------------------------------------------------------------
-   output : PROCESS (current_state)
+   output : PROCESS (current_state, accel, gyro)
    ----------------------------------------------------------------------------
    BEGIN
       -- Default Assignment

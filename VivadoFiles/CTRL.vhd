@@ -56,13 +56,15 @@ architecture fsm_ctrl of CTRL is
    signal count_conf :unsigned(3 downto 0);
    
    -- Configure accel and gyro
-   type conf_rom_type is array (0 to 1) of std_logic_vector(15 downto 0);
+   type conf_rom_type is array (0 to 2) of std_logic_vector(15 downto 0);
     constant conf_rom : conf_rom_type := (
-        x"1070", -- CTRL1_XL: accelerometer 833 Hz
-        x"1170"  -- CTRL2_G:  gyroscope 833 Hz
+        x"1244", -- Enable BDU and automatic address increment
+        x"10A0", -- Accelerometer: 6664 Hz
+        x"11A0"  -- Gyroscope: 6664 Hz
     );
     
-    signal conf_index : integer range 0 to 1 := 0;
+    signal conf_index : integer range conf_rom'low
+                                  to conf_rom'high := 0;
   -- signal count_long :unsigned(27 downto 0);
       
    signal conf_flag: std_logic:='0';
@@ -106,7 +108,7 @@ begin
         addr_reg <= (others=>'0');
         data_reg <= (others=>'0');
     
-        conf_index <= 0;
+        conf_index <= conf_rom'low;
         conf_flag <= '0';
         
     
@@ -123,7 +125,7 @@ begin
              addr_reg_conf<= (others=>'0');
              data_reg<= (others=>'0');
              if en = '1' then
-                conf_index <= 0;
+                conf_index <= conf_rom'low;
             end if;
          WHEN s1 =>
             addr_reg <= '1' & addr1(6 downto 0);
@@ -147,8 +149,8 @@ begin
             count_conf <= count_conf + 1;
         
             if count_conf = 14 then
-                if conf_index = 0 then
-                    conf_index <= 1;
+                if conf_index < conf_rom'high then
+                    conf_index <= conf_index + 1;
                 else
                     conf_flag <= '1';
                 end if;
@@ -221,18 +223,18 @@ begin
          ELSE
             next_state <= s_conf_2;
          END IF;
+         
       WHEN s_conf_3 =>
-        IF (count_conf = 14) THEN
-    
-            IF (conf_index = 0) THEN
-                next_state <= s_conf_1; -- configure gyro next
+         IF (count_conf = 14) THEN
+             IF (conf_index < conf_rom'high) THEN
+                 next_state <= s_conf_1;
             ELSE
-                next_state <= s0;       -- both are configured
-            END IF;
-    
-        ELSE
-            next_state <= s_conf_3;
-        END IF;                      
+                 next_state <= s0;
+             END IF;
+         ELSE
+             next_state <= s_conf_3;
+         END IF; 
+                          
       WHEN OTHERS =>
          next_state <= s0;
       END CASE;
@@ -260,33 +262,36 @@ begin
          data_ready <='0';
       WHEN s1 =>
          cs<= '0';
+         SCLK <= '0';
       WHEN s2 =>
          MOSI<= addr_reg(7);
          SCLK <= not clk;
          cs<= '0'; 
       WHEN s3 =>
-         SCLK<='1';
+         SCLK <= '0';
          cs<= '0';  
       WHEN s4 =>
          SCLK<= not clk;
          cs<= '0';  
       WHEN s5 =>
-         SCLK<='1';
+         SCLK <= '0';
          data1<=data_reg; 
          data_ready <='1';  
        WHEN s6 =>
-         SCLK<='1';
+         SCLK<='0';
          data1<=data_reg; 
          data_ready <='0';  
 
        WHEN s_conf_1 =>
          cs<= '0';   
+         SCLK <= '0';
+
        WHEN s_conf_2 =>
          MOSI<= addr_reg_conf(15);
          SCLK <= not clk;
          cs<= '0';        
        WHEN s_conf_3 =>
-         SCLK<='1';
+         SCLK<='0';
          cs <= '1';
          
               

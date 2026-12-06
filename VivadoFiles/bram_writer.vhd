@@ -113,36 +113,35 @@ begin
     ----------------------------------------------------------------
     clocked : process(clk, rst)
     begin
-        if rising_edge(clk) then
-            if rst = '1' then
-                state          <= INIT;
-                sample_latched <= (others => '0');
-                write_count    <= (others => '0');
-                write_addr     <= FIRST_SAMPLE_ADDR;
-            else
-                -- Update state to next_state
-                state <= next_state;
-                
-                -- Capture IMU sample if a valid sample is available and the STATE is IDLE
-                if state = IDLE and sample_valid = '1' then
-                    sample_latched <= sample_data;
-                end if;
-
-                ----------------------------------------------------
-                -- After the sample has been completely written,
-                -- update the producer counter and circular address.
-                ----------------------------------------------------
-                if state = COMMIT then
-                    write_count <= write_count + 1;
-                    
-                    -- If it is the last addr in the circular buffer we should wrap around
-                    if write_addr = LAST_SAMPLE_ADDR then
-                        -- Circular-buffer wrap
-                        write_addr <= FIRST_SAMPLE_ADDR;
-                    else
-                        -- Each sample occupies 12 bytes
-                        write_addr <= write_addr + 12;
-                    end if;
+        if rst = '1' then
+            state          <= INIT;
+            sample_latched <= (others => '0');
+            write_count    <= (others => '0');
+            write_addr     <= FIRST_SAMPLE_ADDR;
+    
+        elsif rising_edge(clk) then
+            -- Update state to next_state
+            state <= next_state;
+    
+            -- Capture IMU sample if a valid sample is available and the STATE is IDLE
+            if state = IDLE and sample_valid = '1' then
+                sample_latched <= sample_data;
+            end if;
+    
+            ----------------------------------------------------
+            -- After the sample has been completely written,
+            -- update the producer counter and circular address.
+            ----------------------------------------------------
+            if state = COMMIT then
+                write_count <= write_count + 1;
+    
+                -- If it is the last addr in the circular buffer we should wrap around
+                if write_addr = LAST_SAMPLE_ADDR then
+                    -- Circular-buffer wrap
+                    write_addr <= FIRST_SAMPLE_ADDR;
+                else
+                    -- Each sample occupies 12 bytes
+                    write_addr <= write_addr + 12;
                 end if;
             end if;
         end if;
