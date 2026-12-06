@@ -12,3 +12,6 @@ VitisFiles/platform/DataFetcher
 Vivado
 
 *.pyc
+
+# Generated setup workspaces
+.build/

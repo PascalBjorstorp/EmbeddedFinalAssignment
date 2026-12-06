@@ -41,7 +41,6 @@
 #ifndef UART_BAUD_RATE
 #define UART_BAUD_RATE      4000000U
 #endif
-#define BUFFER_SAMPLES      IMU_BUFFER_SAMPLES
 #define WORDS_PER_SAMPLE    3U
 
 #define POLL_PERIOD_US      50U
@@ -67,10 +66,10 @@ XBram_Config *ConfigPtr;
 int initBRAM(void);
 static int initUART(void);
 static void sendPacket(const u8 *packet);
-static void resetStream(u32 *read_sequence, u32 *last_write, u32 sequence);
+static void resetStream(u32 *read_sequence, u32 *write_sequence, u32 sequence);
 static u32 readBRAMWord(u32 index);
 static u32 readProducerSequence(void);
-static int observeProducer(u32 *read_sequence, u32 *last_write, u32 *write_sequence);
+static int observeProducer(u32 *read_sequence, u32 *write_sequence);
 /* =============================================================
  * MAIN
  * ============================================================= */
@@ -79,7 +78,6 @@ int main(void)
     // Variables for producer/consumer synchronization
     u32 write_sequence;
     u32 read_sequence;
-    u32 last_write;
     // Variables for locating samples in buffer
     u32 word_index;
 
@@ -104,13 +102,13 @@ int main(void)
 
     // Makes sure only data after CPU side boot is loaded.
     // Send a CRC-protected stream-start marker instead of ASCII on the binary UART.
-    resetStream(&read_sequence, &last_write, readProducerSequence());
+    resetStream(&read_sequence, &write_sequence, readProducerSequence());
 
     while (1)
     {
         // Unsigned subtraction supports natural 32-bit counter rollover.
         // A backwards jump outside the forward half-range denotes a new epoch.
-        if (!observeProducer(&read_sequence, &last_write, &write_sequence))
+        if (!observeProducer(&read_sequence, &write_sequence))
             continue;
 
         // Reserve the oldest slot: it may already be undergoing a producer write.
@@ -122,7 +120,7 @@ int main(void)
             continue;
         }
 
-        word_index = 1U + (read_sequence % BUFFER_SAMPLES) * WORDS_PER_SAMPLE;
+        word_index = 1U + (read_sequence % IMU_BUFFER_SAMPLES) * WORDS_PER_SAMPLE;
 
         word0 = readBRAMWord(word_index);
         word1 = readBRAMWord(word_index + 1U);
@@ -130,7 +128,7 @@ int main(void)
 
         // Recheck the producer counter AFTER reading all three words.
         // If the producer reached this slot, discard the local snapshot.
-        if (!observeProducer(&read_sequence, &last_write, &write_sequence) ||
+        if (!observeProducer(&read_sequence, &write_sequence) ||
             !imu_snapshot_valid(read_sequence, write_sequence))
             continue;
 
@@ -175,25 +173,24 @@ static void sendPacket(const u8 *packet)
             XUartPs_WriteReg(UART_BASEADDR, XUARTPS_FIFO_OFFSET, packet[sent++]);
 }
 
-static void resetStream(u32 *read_sequence, u32 *last_write, u32 sequence)
+static void resetStream(u32 *read_sequence, u32 *write_sequence, u32 sequence)
 {
     const uint16_t values[6] = {0};
     u8 packet[IMU_PACKET_SIZE];
-    *read_sequence = *last_write = sequence;
+    *read_sequence = *write_sequence = sequence;
     imu_encode_packet(packet, IMU_SYNC_RESET, sequence, values);
     sendPacket(packet);
 }
 
-static int observeProducer(u32 *read_sequence, u32 *last_write, u32 *write_sequence)
+static int observeProducer(u32 *read_sequence, u32 *write_sequence)
 {
+    u32 previous = *write_sequence;
     *write_sequence = readProducerSequence();
-    if (imu_counter_reset(*last_write, *write_sequence))
-    {
-        resetStream(read_sequence, last_write, *write_sequence);
-        return 0;
-    }
-    *last_write = *write_sequence;
-    return 1;
+    if (!imu_counter_reset(previous, *write_sequence))
+        return 1;
+
+    resetStream(read_sequence, write_sequence, *write_sequence);
+    return 0;
 }
 
 /* =============================================================

@@ -62,7 +62,6 @@ class LivePlot:
         self.last_rx = None
         self.failed = False
         self.total_samples = 0
-        self.discarded_bytes = 0
 
         self.decoder = Decoder()
         self.history = deque(maxlen=200_000)
@@ -100,10 +99,9 @@ class LivePlot:
     def _read_serial(self, wall_now):
         try:
             amount = min(self.port.in_waiting, 65536)
-            if amount:
-                chunk = self.port.read(amount)
-            else:
+            if not amount:
                 return
+            chunk = self.port.read(amount)
         except (OSError, self.serial_error) as exc:
             self.failed = True
             self.port.close()
@@ -121,7 +119,6 @@ class LivePlot:
             self.history.append((sample_time, *frame.values))
             self.total_samples += 1
             self.last_rx = wall_now
-        self.discarded_bytes = self.decoder.discarded_bytes
 
     def _trim_history(self, plot_now):
         left = max(0.0, plot_now - self.args.window)
@@ -153,13 +150,13 @@ class LivePlot:
             stats = (f"Samples {self.total_samples} | Lost {self.decoder.missing} | "
                      f"CRC {self.decoder.crc_errors} | Dup {self.decoder.duplicates}")
 
+            self.acc_ax.set_xlim(left, right)
             for (axis, lines, status, prefix, scale, precision, unit), channels in zip(
                     self.panels, (data[:, 4:7], data[:, 1:4])):
                 if not self.args.raw:
                     channels *= scale
                 for line, values in zip(lines, channels.T):
                     line.set_data(timestamps, values)
-                axis.set_xlim(left, right)
                 minimum, maximum = channels.min(), channels.max()
                 span = maximum - minimum if minimum != maximum else abs(minimum)
                 padding = max(span * 0.1, 1.0 if self.args.raw else 1e-3)
@@ -170,7 +167,7 @@ class LivePlot:
                 status.set_text(f"{readings}{'' if self.args.raw else ' ' + unit}   {stats}")
         elif self.last_rx is None or wall_now - self.last_rx > 2:
             message = ("No complete IMU packets received yet   "
-                       f"Discarded bytes: {self.discarded_bytes}")
+                       f"Discarded bytes: {self.decoder.discarded_bytes}")
             for _, _, status, *_ in self.panels:
                 status.set_text(message)
         return ()

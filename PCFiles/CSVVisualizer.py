@@ -115,7 +115,6 @@ class CaptureViewer:
         self.shape = None
         self.index = 0
         self.capture = None
-        self.show_time = False
 
         root.title("IMU Capture Viewer")
         root.geometry("1240x790")
@@ -254,10 +253,8 @@ class CaptureViewer:
         key = event.char.lower()
         if key in SHAPE_KEYS:
             self._select_shape(SHAPE_KEYS[key])
-        elif key == "a":
-            self._move(-1)
-        elif key == "d":
-            self._move(1)
+        elif key in ("a", "d"):
+            self._move(-1 if key == "a" else 1)
         elif key == "q":
             self.root.destroy()
 
