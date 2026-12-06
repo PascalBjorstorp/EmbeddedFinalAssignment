@@ -4,14 +4,15 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 mode="${1:-all}"
 case "$mode" in
-    all|quick|vivado|hardware|software) ;;
+    all|quick|vivado|hardware|software|check) ;;
     -h|--help)
-        echo "Usage: ./setup.sh [all|quick|vivado|hardware|software]"
+        echo "Usage: ./setup.sh [all|quick|vivado|hardware|software|check]"
         echo "  all       Rebuild FPGA hardware and Vitis application (default)"
         echo "  quick     Recreate Vivado project and build software using checked-in XSA"
         echo "  vivado    Recreate Vivado project only"
         echo "  hardware  Recreate Vivado project, build bitstream and export XSA"
         echo "  software  Build platform/application from generated or checked-in XSA"
+        echo "  check     Detect installed tools without building anything"
         echo "Set IMU_BUILD_DIR for a separate output directory (default: .build)."
         exit 0 ;;
     *) echo "Unknown mode: $mode" >&2; exit 2 ;;
@@ -19,8 +20,49 @@ esac
 export IMU_BUILD_DIR="$(realpath -m "${IMU_BUILD_DIR:-$root/.build}")"
 export IMU_JOBS="${IMU_JOBS:-8}"
 if [[ -n "${IMU_XSA:-}" ]]; then export IMU_XSA="$(realpath -m "$IMU_XSA")"; fi
-vivado="${VIVADO:-vivado}"
-vitis="${VITIS:-vitis}"
+# Detect a matching installation, including the two common AMD directory layouts.
+# Prefer explicit paths, then PATH, then standard and home installation folders.
+vivado="${VIVADO:-$(command -v vivado || true)}"
+vitis="${VITIS:-$(command -v vitis || true)}"
+if [[ -z "$vivado" || -z "$vitis" ]]; then
+    for release in 2026.1 2025.2; do
+        for base in /tools/Xilinx /tools/AMD /opt/Xilinx /opt/AMD /opt/amd /opt "$HOME"/Xilinx "$HOME"/AMD "$HOME" "$HOME"/* "$HOME"/*/*; do
+            for layout in "$base/$release" "$base"; do
+                if [[ -x "$layout/Vivado/bin/vivado" && -x "$layout/Vitis/bin/vitis" ]]; then
+                    vivado="$layout/Vivado/bin/vivado"
+                    vitis="$layout/Vitis/bin/vitis"
+                    break 3
+                elif [[ -x "$layout/Vivado/$release/bin/vivado" && -x "$layout/Vitis/$release/bin/vitis" ]]; then
+                    vivado="$layout/Vivado/$release/bin/vivado"
+                    vitis="$layout/Vitis/$release/bin/vitis"
+                    break 3
+                fi
+            done
+        done
+    done
+fi
+# Explicit overrides remain available for unusual installation locations.
+vivado="${VIVADO:-$vivado}"
+vitis="${VITIS:-$vitis}"
+if [[ -z "$vivado" || -z "$vitis" ]]; then
+    echo "Could not locate Vivado and Vitis. Install both (2025.2 or 2026.1), or set VIVADO and VITIS to their executable paths." >&2
+    exit 1
+fi
+vivado="$(command -v "$vivado")"
+vitis="$(command -v "$vitis")"
+vivado_release="$("$vivado" -version | sed -nE 's/.*[Vv]ivado v([0-9]+\.[0-9]+).*/\1/p' | head -1)"
+vitis_release="$("$vitis" -v | sed -nE 's/.*Vitis v([0-9]+\.[0-9]+).*/\1/p' | head -1)"
+if [[ "$vivado_release" != "$vitis_release" || ! "$vivado_release" =~ ^(2025\.2|2026\.1)$ ]]; then
+    echo "Use a matching Vivado/Vitis 2025.2 or 2026.1 pair (found $vivado_release / $vitis_release)." >&2
+    exit 1
+fi
+echo "Vivado $vivado_release: $vivado"
+echo "Vitis  $vitis_release: $vitis"
+if [[ "$vivado_release" == 2026.1 ]]; then
+    echo "2026.1 support is experimental; rebuilding hardware with the local toolchain."
+    if [[ "$mode" == quick ]]; then mode=all; fi
+fi
+if [[ "$mode" == check ]]; then exit 0; fi
 if [[ "$mode" != software ]]; then
     command -v "$vivado" >/dev/null || { echo "Vivado 2025.2 is not on PATH" >&2; exit 1; }
     [[ ! -e "$IMU_BUILD_DIR/vivado" ]] || { echo "Vivado project already exists; choose a new IMU_BUILD_DIR" >&2; exit 1; }
@@ -52,6 +94,10 @@ if [[ "$mode" != vivado && "$mode" != hardware ]]; then
         software)
             export IMU_XSA="${IMU_XSA:-$generated}"
             if [[ "$IMU_XSA" == "$generated" && ! -f "$generated" ]]; then
+                if [[ "$vivado_release" == 2026.1 ]]; then
+                    echo "No locally generated XSA. Run ./setup.sh all first, or provide IMU_XSA." >&2
+                    exit 1
+                fi
                 export IMU_XSA="$bundled"
             fi ;;
     esac

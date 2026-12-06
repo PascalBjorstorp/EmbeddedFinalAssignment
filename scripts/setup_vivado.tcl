@@ -4,7 +4,8 @@ set src [file join $root VivadoFiles]
 set out [file normalize [lindex $argv 0]]
 set build [lindex $argv 1]
 if {[file exists [file join $out vivado]]} {error "Vivado output already exists: $out/vivado"}
-if {[version -short] ne "2025.2"} {error "Use Vivado 2025.2 for this design"}
+set release [version -short]
+if {$release ni {2025.2 2026.1}} {error "Use Vivado 2025.2 or 2026.1 for this design"}
 
 create_project IMU [file join $out vivado] -part xc7z020clg400-1
 set_property target_language VHDL [current_project]
@@ -15,7 +16,20 @@ add_files -fileset constrs_1 -norecurse [glob -directory $src *.xdc]
 update_compile_order -fileset sources_1
 
 foreach design {IMU_Data_fetcher IMU_data_transmitter} {
-    source [file join $src ${design}.tcl]
+    # For 2026.1, adapt only the exported version guard in memory.
+    # The export still checks all required IPs/modules and validates the design.
+    set path [file join $src ${design}.tcl]
+    if {$release eq "2025.2"} {
+        source $path
+    } else {
+        set fd [open $path r]
+        set script [read $fd]
+        close $fd
+        if {![regsub -line {^set scripts_vivado_version [0-9]+\.[0-9]+} $script "set scripts_vivado_version $release" script]} {
+            error "Missing version guard in $path"
+        }
+        eval $script
+    }
     set bd [get_files -quiet */${design}.bd]
     if {[llength $bd] != 1} {error "Failed to create $design"}
     current_bd_design $design
