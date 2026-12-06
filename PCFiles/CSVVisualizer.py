@@ -28,19 +28,29 @@ FONT = "DejaVu Sans"
 REST_SECONDS = 0.15
 
 
-def read_capture(path):
+def read_capture(path, *, include_quality=False):
     times = []
     channels = [[] for _ in CSV_COLUMNS[1:]]
+    previous = None
+    faults = 0
 
     with path.open(newline="", encoding="utf-8-sig") as stream:
         reader = csv.DictReader(stream)
         if not set(CSV_COLUMNS).issubset(reader.fieldnames or ()):
             raise ValueError("Missing IMU CSV columns.")
+        has_sequence = "sequence" in (reader.fieldnames or ())
 
         for row in reader:
             try:
                 timestamp = float(row["time_s"])
                 values = [int(row[name]) for name in CSV_COLUMNS[1:]]
+                if has_sequence:
+                    sequence = int(row["sequence"])
+                    if not 0 <= sequence <= 0xFFFFFFFF:
+                        raise ValueError("Invalid uint32 sequence.")
+                    if previous is not None:
+                        faults += ((sequence - previous) & 0xFFFFFFFF) != 1
+                    previous = sequence
             except (TypeError, ValueError) as exc:
                 raise ValueError(f"Invalid IMU sample on line {reader.line_num}.") from exc
             if not math.isfinite(timestamp):
@@ -52,6 +62,8 @@ def read_capture(path):
 
     if not times:
         raise ValueError("This CSV contains no samples.")
+    if include_quality:
+        return times, channels, faults if has_sequence else None
     return times, channels
 
 
@@ -209,10 +221,8 @@ class CaptureViewer:
         axis.tick_params(color=LINE, labelcolor=MUTED, labelsize=9)
         axis.set_axisbelow(True)
         axis.grid(color="#e6edf5", linewidth=0.8)
-        for side in ("top", "right"):
-            axis.spines[side].set_visible(False)
-        for side in ("bottom", "left"):
-            axis.spines[side].set_color(LINE)
+        axis.spines[["top", "right"]].set_visible(False)
+        axis.spines[["bottom", "left"]].set_color(LINE)
 
     def _setup_trajectory(self, parent):
         Label(parent, text="Estimated 2D trajectory", bg=PANEL, fg=INK,
@@ -273,8 +283,9 @@ class CaptureViewer:
             self._draw_capture()
 
     def _load_file(self):
-        self.previous_button.configure(state="normal" if self.index > 0 else "disabled")
-        self.next_button.configure(state="normal" if self.index + 1 < len(self.files) else "disabled")
+        for button, available in ((self.previous_button, self.index > 0),
+                                  (self.next_button, self.index + 1 < len(self.files))):
+            button.configure(state="normal" if available else "disabled")
         self.capture = None
         if not self.files:
             self.filename.configure(text=f"{self.shape.title()} captures")
@@ -287,17 +298,21 @@ class CaptureViewer:
         self.filename.configure(text=path.name)
         position = f"Capture {self.index + 1} of {len(self.files)}"
         try:
-            self.capture = read_capture(path)
+            times, channels, faults = read_capture(path, include_quality=True)
+            self.capture = (times, channels)
         except (OSError, ValueError, csv.Error) as exc:
             self.file_info.configure(text=position)
             self._show_message(f"Could not read the capture.\n{exc}")
             self._draw_trajectory(None, "The capture could not be read.")
             return
 
-        times, channels = self.capture
-        self.file_info.configure(text=f"{position}   ·   {len(times):,} samples")
+        quality = "sequence unverified" if faults is None else f"{faults} sequence faults"
+        self.file_info.configure(text=f"{position}   ·   {len(times):,} samples   ·   {quality}")
         self._draw_capture()
-        self._draw_trajectory(estimate_path(times, channels))
+        if faults:
+            self._draw_trajectory(None, "Sequence gaps: trajectory disabled for this capture.")
+        else:
+            self._draw_trajectory(estimate_path(times, channels))
 
     def _draw_trajectory(self, path, empty_message="More timed samples are needed."):
         self.path_ax.set_visible(path is not None)
@@ -310,15 +325,14 @@ class CaptureViewer:
             self.path_start.set_data(x[:1], y[:1])
             self.path_end.set_data(x[-1:], y[-1:])
             half_span = max(1, 0.6 * max(np.ptp(x), np.ptp(y)))
-            x_center = (max(x) + min(x)) / 2
-            y_center = (max(y) + min(y)) / 2
-            self.path_ax.set_xlim(x_center - half_span, x_center + half_span)
-            self.path_ax.set_ylim(y_center - half_span, y_center + half_span)
+            for values, set_limits in ((x, self.path_ax.set_xlim), (y, self.path_ax.set_ylim)):
+                center = (values.max() + values.min()) / 2
+                set_limits(center - half_span, center + half_span)
         self.path_canvas.draw_idle()
 
     def _show_message(self, text):
-        self.gyro_ax.set_visible(False)
-        self.acc_ax.set_visible(False)
+        for axis in (self.gyro_ax, self.acc_ax):
+            axis.set_visible(False)
         self.message.set_text(text)
         self.message.set_visible(True)
         self.canvas.draw_idle()
@@ -341,7 +355,7 @@ class CaptureViewer:
         ):
             axis.set_visible(True)
             for line, channel in zip(lines, values):
-                y = channel if self.raw else [reading * scale for reading in channel]
+                y = channel if self.raw else np.asarray(channel) * scale
                 line.set_data(x, y)
                 line.set_marker("o" if len(times) == 1 else "None")
             axis.relim()
