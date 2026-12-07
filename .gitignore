@@ -11,9 +11,18 @@ VitisFiles/platform/.rigel_lopper
 VitisFiles/platform/DataFetcher
 VitisFiles/platform/DataFetcherFreqTest*
 
+VitisFiles/hls/FIR_lowpass/FIR_lowpass
+VitisFiles/hls/FIR_lowpass/.Xil
+VitisFiles/hls/FIR_lowpass/.cache
+VitisFiles/hls/IIR_lowpass/IIR_lowpass
+VitisFiles/hls/IIR_lowpass/.Xil
+VitisFiles/hls/IIR_lowpass/.cache
+
+
 Vivado
-
+*_ide
 *.pyc
-
+*.cfg
+*.json
 # Generated setup workspaces
 .build/

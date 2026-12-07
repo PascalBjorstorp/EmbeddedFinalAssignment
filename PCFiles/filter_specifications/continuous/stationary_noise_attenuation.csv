@@ -1,0 +1,7 @@
+Specification,Sensor,StationaryNoiseAttenuation_dB
+Aggressive,Accelerometer,20.6316099562256
+Aggressive,Gyroscope,20.262508861172
+Balanced,Accelerometer,18.3066350885183
+Balanced,Gyroscope,18.2041493034221
+Conservative,Accelerometer,15.049402750844
+Conservative,Gyroscope,15.2250607308183
