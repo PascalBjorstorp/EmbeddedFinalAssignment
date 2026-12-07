@@ -13,5 +13,7 @@ VitisFiles/platform/DataFetcherFreqTest*
 
 Vivado
 
-
 *.pyc
+
+# Generated setup workspaces
+.build/

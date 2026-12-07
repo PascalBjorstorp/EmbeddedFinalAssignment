@@ -56,16 +56,23 @@ architecture fsm_ctrl of CTRL is
    signal count_conf :unsigned(3 downto 0);
    
    -- Configure accel and gyro
-   type conf_rom_type is array (0 to 1) of std_logic_vector(15 downto 0);
+   type conf_rom_type is array (0 to 2) of std_logic_vector(15 downto 0);
     constant conf_rom : conf_rom_type := (
-        x"1070", -- CTRL1_XL: accelerometer 833 Hz
-        x"1170"  -- CTRL2_G:  gyroscope 833 Hz
+        x"1244", -- Enable BDU and automatic address increment
+        x"1070", -- Accelerometer: 833 Hz
+        x"1170"  -- Gyroscope: 833 Hz
     );
     
-    signal conf_index : integer range 0 to 1 := 0;
+    signal conf_index : integer range conf_rom'low
+                                  to conf_rom'high := 0;
   -- signal count_long :unsigned(27 downto 0);
       
    signal conf_flag: std_logic:='0';
+   -- Read back WHO_AM_I and the three configuration registers before acquisition.
+   type verify_rom_type is array (0 to 3) of std_logic_vector(15 downto 0);
+   constant verify_rom : verify_rom_type := (x"0F6C", x"1244", x"1070", x"1170");
+   signal verify_index : integer range 0 to 3 := 0;
+   signal verified : std_logic := '0';
    TYPE STATE_TYPE IS (
       s0,
       s1,
@@ -76,7 +83,8 @@ architecture fsm_ctrl of CTRL is
       s6,
       s_conf_1,
       s_conf_2,
-      s_conf_3 --delay 15
+      s_conf_3, --delay 15
+      s_error
    );
 
    -- State vector declaration
@@ -106,8 +114,10 @@ begin
         addr_reg <= (others=>'0');
         data_reg <= (others=>'0');
     
-        conf_index <= 0;
+        conf_index <= conf_rom'low;
         conf_flag <= '0';
+        verified <= '0';
+        verify_index <= 0;
         
     
       ELSIF (clk'EVENT AND clk = '1') THEN
@@ -123,10 +133,17 @@ begin
              addr_reg_conf<= (others=>'0');
              data_reg<= (others=>'0');
              if en = '1' then
-                conf_index <= 0;
+                conf_index <= conf_rom'low;
+                conf_flag <= '0';
+                verified <= '0';
+                verify_index <= 0;
             end if;
          WHEN s1 =>
-            addr_reg <= '1' & addr1(6 downto 0);
+            if verified = '0' then
+                addr_reg <= '1' & verify_rom(verify_index)(14 downto 8);
+            else
+                addr_reg <= '1' & addr1(6 downto 0);
+            end if;
            --addr_reg <= '1' & "0110100";
          WHEN s2 =>
             addr_reg <= addr_reg(6 downto 0) & '0';
@@ -137,6 +154,14 @@ begin
             data_reg <= data_reg(6 downto 0) & MISO ;
             count <= count +1;             
             
+         WHEN s5 =>
+            if verified = '0' and data_reg = verify_rom(verify_index)(7 downto 0) then
+                if verify_index = verify_rom'high then
+                    verified <= '1';
+                else
+                    verify_index <= verify_index + 1;
+                end if;
+            end if;
          WHEN s_conf_1 =>
             addr_reg_conf <= conf_rom(conf_index);
             count_conf <= (others => '0');
@@ -147,8 +172,8 @@ begin
             count_conf <= count_conf + 1;
         
             if count_conf = 14 then
-                if conf_index = 0 then
-                    conf_index <= 1;
+                if conf_index < conf_rom'high then
+                    conf_index <= conf_index + 1;
                 else
                     conf_flag <= '1';
                 end if;
@@ -170,7 +195,7 @@ begin
         count,
         count_conf,
         conf_flag,
-        conf_index
+        conf_index, verified, verify_index, data_reg
     )
    ----------------------------------------------------------------------------
    BEGIN
@@ -203,7 +228,13 @@ begin
          END IF;
        
       WHEN s5 =>
-            next_state <= s6;
+            if verified = '0' and data_reg /= verify_rom(verify_index)(7 downto 0) then
+                next_state <= s_error;
+            else
+                next_state <= s6;
+            end if;
+      WHEN s_error =>
+            next_state <= s_error; -- Reset BTN0 to retry a failed configuration.
       WHEN s6 =>
  --       IF (next_reg = '1' ) THEN
             next_state <= s0;
@@ -221,18 +252,18 @@ begin
          ELSE
             next_state <= s_conf_2;
          END IF;
+         
       WHEN s_conf_3 =>
-        IF (count_conf = 14) THEN
-    
-            IF (conf_index = 0) THEN
-                next_state <= s_conf_1; -- configure gyro next
+         IF (count_conf = 14) THEN
+             IF (conf_index < conf_rom'high) THEN
+                 next_state <= s_conf_1;
             ELSE
-                next_state <= s0;       -- both are configured
-            END IF;
-    
-        ELSE
-            next_state <= s_conf_3;
-        END IF;                      
+                 next_state <= s0;
+             END IF;
+         ELSE
+             next_state <= s_conf_3;
+         END IF; 
+                          
       WHEN OTHERS =>
          next_state <= s0;
       END CASE;
@@ -242,7 +273,7 @@ begin
 
    ----------------------------------------------------------------------------
    output : PROCESS (
-        current_state, clk, addr_reg, addr_reg_conf, data_reg
+        current_state, clk, addr_reg, addr_reg_conf, data_reg, verified
     )
    ----------------------------------------------------------------------------
    BEGIN
@@ -260,36 +291,45 @@ begin
          data_ready <='0';
       WHEN s1 =>
          cs<= '0';
+         SCLK <= '0';
       WHEN s2 =>
          MOSI<= addr_reg(7);
          SCLK <= not clk;
          cs<= '0'; 
       WHEN s3 =>
-         SCLK<='1';
+         SCLK <= '0';
          cs<= '0';  
       WHEN s4 =>
          SCLK<= not clk;
          cs<= '0';  
       WHEN s5 =>
-         SCLK<='1';
+         SCLK <= '0';
          data1<=data_reg; 
-         data_ready <='1';  
+         data_ready <= verified;
        WHEN s6 =>
-         SCLK<='1';
+         SCLK<='0';
          data1<=data_reg; 
          data_ready <='0';  
 
        WHEN s_conf_1 =>
          cs<= '0';   
+         SCLK <= '0';
+
        WHEN s_conf_2 =>
          MOSI<= addr_reg_conf(15);
          SCLK <= not clk;
          cs<= '0';        
        WHEN s_conf_3 =>
-         SCLK<='1';
+         SCLK<='0';
          cs <= '1';
          
               
+      WHEN s_error =>
+         cs <= '1';
+         SCLK <= '0';
+         MOSI <= '0';
+         data1 <= x"FF"; -- All connected LEDs on: configuration readback failed.
+         data_ready <= '0';
       WHEN OTHERS =>
          NULL;
       END CASE;
