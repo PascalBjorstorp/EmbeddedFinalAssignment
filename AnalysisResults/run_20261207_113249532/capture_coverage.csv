@@ -1,0 +1,7 @@
+Class,FilesFound,Accepted,Target,AdditionalNeeded
+idle_table,13,0,3,3
+idle_hand,8,1,3,2
+square,10,0,5,5
+triangle,10,0,5,5
+stroke,11,0,5,5
+circle,10,0,5,5

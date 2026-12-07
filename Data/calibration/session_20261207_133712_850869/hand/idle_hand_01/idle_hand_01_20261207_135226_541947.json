@@ -1,0 +1,83 @@
+{
+  "task": {
+    "id": "idle_hand_01",
+    "stage": "hand",
+    "name": "idle_hand",
+    "repetition": 1,
+    "setup": "Hold the IMU naturally; vary grip/orientation between repetitions. No deliberate motion.",
+    "phases": [
+      {
+        "label": "handheld_idle",
+        "seconds": 10,
+        "cue": "Hold still naturally"
+      }
+    ]
+  },
+  "status": "accepted",
+  "recorded_at": "2026-12-07T13:52:26.558318",
+  "csv": "idle_hand_01_20261207_135226_541947.csv",
+  "quality": {
+    "samples": 7831,
+    "host_rate_hz": 783.3049116946602,
+    "count_rate_hz": 783.1,
+    "near_rail_fraction": 0.0,
+    "repeated_fraction": 0.0,
+    "host_batch_max_gap_s": 0.03201300000000007,
+    "stream_errors": {
+      "crc_errors": 0,
+      "missing": 0,
+      "duplicates": 0,
+      "resets": 0,
+      "discarded_bytes": 0
+    },
+    "sequence_verified": true,
+    "mean_raw": [
+      140.29472608862216,
+      -848.6981228451028,
+      -8179.245307112757,
+      106.84433661090537,
+      -3.252585876644107,
+      -28.726088622142765
+    ],
+    "std_raw": [
+      147.85430286526594,
+      86.87579613347611,
+      184.4040135688024,
+      203.08375243396492,
+      169.22404745906744,
+      143.41625652516137
+    ]
+  },
+  "issues": [],
+  "warnings": [],
+  "phases": [
+    {
+      "label": "handheld_idle",
+      "seconds": 10,
+      "cue": "Hold still naturally",
+      "cue_time_s": 9.297999895352405e-06,
+      "planned_time_s": 0.0,
+      "end_time_s": 10,
+      "first_row": 0,
+      "end_row_exclusive": 7831
+    }
+  ],
+  "sequence_before_capture": 712989,
+  "sequence_last": 720820,
+  "stream_errors": {
+    "crc_errors": 0,
+    "missing": 0,
+    "duplicates": 0,
+    "resets": 0,
+    "discarded_bytes": 0
+  },
+  "protocol": "crc",
+  "baud": 4000000,
+  "timestamp": "Host monotonic batch arrival, relative seconds; not hardware sample time",
+  "phase_rows": "Zero-based, end exclusive; approximate host-cue alignment",
+  "units": "Raw signed int16 counts",
+  "nominal_odr_hz": 833,
+  "expected_effective_rate_hz": 783,
+  "accel_g_per_count": 0.000122,
+  "gyro_dps_per_count": 0.00875
+}

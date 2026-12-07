@@ -1,0 +1,55 @@
+file,class_name,status,reason,fs_hz,startup_rest
+circle_20261207_112545_915454.csv,circle,accepted,startup unconfirmed,783.516147338187,False
+circle_20261207_112549_639526.csv,circle,accepted,startup unconfirmed,782.0209559935138,False
+circle_20261207_112553_539529.csv,circle,accepted,startup unconfirmed,783.8931144873579,False
+circle_20261207_112557_503266.csv,circle,accepted,startup unconfirmed,783.0863590353807,False
+circle_20261207_112601_767152.csv,circle,accepted,startup unconfirmed,782.7966273683885,False
+circle_20261207_112606_002693.csv,circle,accepted,startup unconfirmed,783.3988074517928,False
+circle_20261207_112613_183100.csv,circle,accepted,startup unconfirmed,782.6033634944001,False
+circle_20261207_112616_799172.csv,circle,accepted,startup unconfirmed,788.278596175327,False
+circle_20261207_112620_411016.csv,circle,accepted,startup unconfirmed,783.1654725751612,False
+circle_20261207_112624_139557.csv,circle,accepted,startup unconfirmed,782.1646394860779,False
+square_20261207_112338_433341.csv,square,accepted,startup unconfirmed,784.1017757597664,False
+square_20261207_112342_677799.csv,square,accepted,startup unconfirmed,782.6028900934612,False
+square_20261207_112347_337244.csv,square,accepted,startup unconfirmed,788.0636181751017,False
+square_20261207_112350_940783.csv,square,accepted,startup unconfirmed,783.2796102208872,False
+square_20261207_112355_085234.csv,square,accepted,startup unconfirmed,782.4235349275668,False
+square_20261207_112410_834199.csv,square,accepted,startup unconfirmed,785.8323266555217,False
+square_20261207_112414_857595.csv,square,accepted,startup unconfirmed,782.0142912714266,False
+square_20261207_112418_877779.csv,square,accepted,startup unconfirmed,787.9270214828528,False
+square_20261207_112422_454360.csv,square,accepted,startup unconfirmed,783.8145301037953,False
+square_20261207_112426_141320.csv,square,accepted,startup unconfirmed,782.2316895311865,False
+triangle_20261207_112436_918385.csv,triangle,accepted,,782.9519112103712,True
+triangle_20261207_112441_557824.csv,triangle,accepted,startup unconfirmed,783.0204252882238,False
+triangle_20261207_112446_702080.csv,triangle,accepted,startup unconfirmed,782.2249603907327,False
+triangle_20261207_112450_727096.csv,triangle,rejected,Near saturation >0.1%,,
+triangle_20261207_112456_122101.csv,triangle,accepted,startup unconfirmed,783.8198537741389,False
+triangle_20261207_112518_614238.csv,triangle,accepted,startup unconfirmed,782.7970696364316,False
+triangle_20261207_112522_750509.csv,triangle,accepted,startup unconfirmed,783.8307045338663,False
+triangle_20261207_112526_294723.csv,triangle,accepted,startup unconfirmed,782.3594654699451,False
+triangle_20261207_112530_390442.csv,triangle,accepted,startup unconfirmed,783.5088951952488,False
+triangle_20261207_112534_926481.csv,triangle,accepted,startup unconfirmed,782.551048420449,False
+stroke_20261207_112636_215919.csv,stroke,accepted,,782.7705001469353,True
+stroke_20261207_112640_995029.csv,stroke,accepted,startup unconfirmed,782.3247884268512,False
+stroke_20261207_112645_534908.csv,stroke,accepted,startup unconfirmed,788.157817549816,False
+stroke_20261207_112649_575172.csv,stroke,accepted,startup unconfirmed,782.4172673354906,False
+stroke_20261207_112654_204210.csv,stroke,accepted,startup unconfirmed,787.9180451463708,False
+stroke_20261207_112701_855822.csv,stroke,accepted,startup unconfirmed,782.4892615416306,False
+stroke_20261207_112713_019990.csv,stroke,accepted,startup unconfirmed,782.22954163235,False
+stroke_20261207_112717_787872.csv,stroke,accepted,startup unconfirmed,783.4518346619127,False
+stroke_20261207_112721_343828.csv,stroke,accepted,,782.2829613181297,True
+stroke_20261207_112727_852572.csv,stroke,accepted,startup unconfirmed,782.6281905309163,False
+stroke_20261207_112732_260560.csv,stroke,accepted,startup unconfirmed,783.3028549395233,False
+idle_20261207_105447_613670.csv,idle,rejected,Unsupported CSV format,,
+idle_20261207_105451_833255.csv,idle,rejected,Unsupported CSV format,,
+idle_20261207_105456_197666.csv,idle,rejected,Unsupported CSV format,,
+idle_20261207_112246_673345.csv,idle,accepted,,783.3247545151096,True
+idle_20261207_112251_732947.csv,idle,accepted,,782.1685475409226,True
+idle_20261207_112255_220647.csv,idle,accepted,,782.9174880009272,True
+idle_20261207_112258_480571.csv,idle,accepted,,788.1247241816686,True
+idle_20261207_112301_845388.csv,idle,accepted,,787.8846094603641,True
+idle_20261207_112310_525242.csv,idle,accepted,,783.7731383628816,True
+idle_20261207_112316_889241.csv,idle,accepted,startup unconfirmed,782.6601362365035,False
+idle_20261207_112320_496491.csv,idle,accepted,,782.2493772679018,True
+idle_20261207_112323_809230.csv,idle,accepted,,783.1052688380996,True
+idle_20261207_112327_297395.csv,idle,accepted,,788.00731479428,True

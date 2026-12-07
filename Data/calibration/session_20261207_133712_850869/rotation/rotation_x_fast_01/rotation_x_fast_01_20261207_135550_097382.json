@@ -1,0 +1,115 @@
+{
+  "task": {
+    "id": "rotation_x_fast_01",
+    "stage": "rotation",
+    "name": "rotation_x_fast",
+    "repetition": 1,
+    "setup": "Rotate about sensor X as close to its sensing location as possible. Support it to minimize translation.",
+    "phases": [
+      {
+        "label": "stationary_before",
+        "seconds": 3,
+        "cue": "Hold still"
+      },
+      {
+        "label": "rotation",
+        "seconds": 6,
+        "cue": "Rotate about X quickly; then return to the initial pose"
+      },
+      {
+        "label": "stationary_after",
+        "seconds": 3,
+        "cue": "STOP and hold still"
+      }
+    ],
+    "axis": "x",
+    "speed": "fast"
+  },
+  "status": "rejected",
+  "recorded_at": "2026-12-07T13:55:50.116677",
+  "csv": "rotation_x_fast_01_20261207_135550_097382.csv",
+  "quality": {
+    "samples": 9410,
+    "host_rate_hz": 783.7340768149527,
+    "count_rate_hz": 784.1666666666666,
+    "near_rail_fraction": 0.0,
+    "repeated_fraction": 0.0,
+    "host_batch_max_gap_s": 0.016606000000000343,
+    "stream_errors": {
+      "crc_errors": 0,
+      "missing": 0,
+      "duplicates": 0,
+      "resets": 0,
+      "discarded_bytes": 0
+    },
+    "sequence_verified": true,
+    "mean_raw": [
+      6874.8902231668435,
+      1161.0324123273115,
+      -251.99840595111584,
+      254.20807651434643,
+      -459.70935175345375,
+      226.54643995749203
+    ],
+    "std_raw": [
+      3063.328725783513,
+      2961.0480061096787,
+      2124.5600441474207,
+      1508.7093208899055,
+      2958.028867198441,
+      5339.576934848626
+    ]
+  },
+  "issues": [],
+  "warnings": [],
+  "phases": [
+    {
+      "label": "stationary_before",
+      "seconds": 3,
+      "cue": "Hold still",
+      "cue_time_s": 1.0428000678075477e-05,
+      "planned_time_s": 0.0,
+      "end_time_s": 3.0001460500006942,
+      "first_row": 0,
+      "end_row_exclusive": 2359
+    },
+    {
+      "label": "rotation",
+      "seconds": 6,
+      "cue": "Rotate about X quickly; then return to the initial pose",
+      "cue_time_s": 3.0001460500006942,
+      "planned_time_s": 3.0,
+      "end_time_s": 9.00018080800055,
+      "first_row": 2359,
+      "end_row_exclusive": 7063
+    },
+    {
+      "label": "stationary_after",
+      "seconds": 3,
+      "cue": "STOP and hold still",
+      "cue_time_s": 9.00018080800055,
+      "planned_time_s": 9.0,
+      "end_time_s": 12,
+      "first_row": 7063,
+      "end_row_exclusive": 9410
+    }
+  ],
+  "sequence_before_capture": 870968,
+  "sequence_last": 880378,
+  "stream_errors": {
+    "crc_errors": 0,
+    "missing": 0,
+    "duplicates": 0,
+    "resets": 0,
+    "discarded_bytes": 0
+  },
+  "protocol": "crc",
+  "baud": 4000000,
+  "timestamp": "Host monotonic batch arrival, relative seconds; not hardware sample time",
+  "phase_rows": "Zero-based, end exclusive; approximate host-cue alignment",
+  "units": "Raw signed int16 counts",
+  "nominal_odr_hz": 833,
+  "expected_effective_rate_hz": 783,
+  "accel_g_per_count": 0.000122,
+  "gyro_dps_per_count": 0.00875
+}

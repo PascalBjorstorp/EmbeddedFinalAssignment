@@ -1,0 +1,2 @@
+NominalODR_Hz,Fs_Hz,Fp_Hz,Fstop_Hz,Rp_dB,As_dB,FIR_Order,IIR_Order,IIR_Cutoff_Hz,FIR_FractionalBits,IIR_FractionalBits,QuantizedMaxPole,Provisional
+833,783.005784461876,40,205,1,40,6,3,54.7620437856629,10,10,0.805862309889227,1

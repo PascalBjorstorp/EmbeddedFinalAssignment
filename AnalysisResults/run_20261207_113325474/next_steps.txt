@@ -1,0 +1,14 @@
+STATUS: WAITING_FOR_DATA
+Analysis Fs: 788.000 Hz (User-verified acquisition rate)
+Collect the missing sequence-verified captures before selecting filters.
+
+Record 3 more valid idle_table captures (currently 0/3).
+Record 2 more valid idle_hand captures (currently 1/3).
+Record 5 more valid square captures (currently 0/5).
+Record 5 more valid triangle captures (currently 0/5).
+Record 5 more valid stroke captures (currently 0/5).
+Record 5 more valid circle captures (currently 0/5).
+Use idle_table for sensor noise; idle_hand for tremor; never deduplicate valid sequence numbers.
+Check data_quality.csv, acquisition_rate.csv, and capture_coverage.csv first.
+If filters exist, compare sampling_rate_comparison.csv, noise_characterization.csv and causal plots.
+Re-record at selected ODR and verify aliasing, motion preservation, quantized internal arithmetic and latency.
