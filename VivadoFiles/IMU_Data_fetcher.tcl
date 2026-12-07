@@ -20,8 +20,7 @@ set script_folder [_tcl::get_script_folder]
 ################################################################
 # Check if script is running in correct Vivado version.
 ################################################################
-# Originally exported in 2026.1; module-only design verified with 2025.2.
-set scripts_vivado_version 2025.2
+set scripts_vivado_version 2026.1
 set current_vivado_version [version -short]
 
 if { [string first $scripts_vivado_version $current_vivado_version] == -1 } {
@@ -279,9 +278,9 @@ proc create_root_design { parentCell } {
   connect_bd_net -net addrSM_0_dataReady  [get_bd_pins addrSM_0/dataReady] \
   [get_bd_ports dataReady]
   connect_bd_net -net clock_div_0_out_clk  [get_bd_pins clock_div_0/out_clk] \
+  [get_bd_ports clk_out] \
   [get_bd_pins CTRL_0/clk] \
-  [get_bd_pins addrSM_0/clk] \
-  [get_bd_ports clk_out]
+  [get_bd_pins addrSM_0/clk]
   connect_bd_net -net en_0_1  [get_bd_ports en] \
   [get_bd_pins CTRL_0/en]
   connect_bd_net -net rst_0_1  [get_bd_ports rst] \

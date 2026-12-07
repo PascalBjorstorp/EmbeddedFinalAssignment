@@ -200,7 +200,7 @@ int initBRAM(void)
 {
     xil_printf("Initializing block RAM...\r\n");
 
-    ConfigPtr = XBram_LookupConfig(XPAR_AXI_BRAM_CTRL_0_BASEADDR);
+    ConfigPtr = XBram_LookupConfig(XPAR_XBRAM_0_BASEADDR);
 
     if (ConfigPtr == NULL)
     {
