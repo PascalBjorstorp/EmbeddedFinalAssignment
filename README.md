@@ -4,9 +4,11 @@ PYNQ-Z2 IMU gesture recognition. Use **Vivado and Vitis 2025.2** with
 Zynq-7000 device support. The source of truth is `VivadoFiles/`,
 `VitisFiles/application/` and `PCFiles/`; generated workspaces are ignored.
 
-## Setup (Linux)
+## Setup (Linux and Windows)
 
 Clone the repository and run from its root:
+
+### Linux
 
 ```bash
 ./setup.sh quick
@@ -31,6 +33,42 @@ export VITIS=/path/to/2025.2/Vitis/bin/vitis
 | `./setup.sh hardware` | Recreate and build hardware, export new XSA |
 | `./setup.sh software` | Create/build Vitis using the generated XSA if present, otherwise the checked-in XSA |
 
+### Windows (PowerShell)
+
+Run PowerShell from the repository root:
+
+```powershell
+.\setup.ps1 quick
+```
+
+If PowerShell blocks the script, allow scripts for this session only:
+
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+```
+
+If Vivado and Vitis are not on `PATH`, provide their Windows executable paths:
+
+```powershell
+$env:VIVADO = "C:\Xilinx\2025.2\Vivado\bin\vivado.bat"
+$env:VITIS = "C:\Xilinx\2025.2\Vitis\bin\vitis.bat"
+.\setup.ps1 quick
+```
+
+The PowerShell script supports the same modes as `setup.sh`: `all`, `quick`,
+`vivado`, `hardware`, `software`, and `check`. For a separate build directory
+or custom XSA, set `$env:IMU_BUILD_DIR` or `$env:IMU_XSA` before running it.
+
+If Vitis fails with a CMake object-path length warning, use a short build
+directory. If the hardware build already exported the XSA, reuse it for the
+software-only build:
+
+```powershell
+$env:IMU_BUILD_DIR = "$env:USERPROFILE\imu-build-short"
+$env:IMU_XSA = (Resolve-Path ".\.build\IMU_data_transmitter_wrapper.xsa").Path
+.\setup.ps1 software
+```
+
 Outputs are in `.build/` by default:
 
 - `vivado/IMU.xpr`: open in Vivado to edit the block design.
@@ -38,9 +76,20 @@ Outputs are in `.build/` by default:
 - `vitis/`: open as a Vitis workspace (platform DataFetcher, application DataTransmitter).
 - `vitis/DataTransmitter/build/DataTransmitter.elf`: compiled ARM application.
 
-Existing projects are never deleted or overwritten. Use a new directory,
-e.g. `IMU_BUILD_DIR=.build/experiment ./setup.sh all`, for another clean build.
-For software-only setup with a custom XSA, set `IMU_XSA=/absolute/path/design.xsa`.
+Existing projects are never deleted or overwritten. Use a new directory for
+another clean build:
+
+```bash
+IMU_BUILD_DIR=.build/experiment ./setup.sh all
+```
+
+```powershell
+$env:IMU_BUILD_DIR = "$PWD\.build\experiment"
+.\setup.ps1 all
+```
+
+For software-only setup with a custom XSA, set `IMU_XSA` to its absolute path
+before running the `software` mode.
 Edit the tracked sources, not only the generated application copies.
 After block-design edits, export updated Tcl and XSA files before sharing;
 use a full build whenever hardware changes, not a stale checked-in XSA.
