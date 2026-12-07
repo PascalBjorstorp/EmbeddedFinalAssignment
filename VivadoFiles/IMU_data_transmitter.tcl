@@ -289,6 +289,7 @@ proc create_root_design { parentCell } {
   set en [ create_bd_port -dir I en ]
   set sysclk [ create_bd_port -dir I -type clk sysclk ]
   set_property -dict [ list \
+   CONFIG.FREQ_HZ {125000000} \
    CONFIG.PHASE {0.000} \
  ] $sysclk
   set rst [ create_bd_port -dir I -type rst rst ]

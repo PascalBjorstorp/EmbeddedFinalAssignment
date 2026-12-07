@@ -14,7 +14,7 @@ Clone the repository and run from its root:
 ./setup.sh quick
 ```
 
-This imports all VHDL and XDC sources, recreates both block designs in
+This imports all VHDL and XDC sources, recreates the block designs in
 dependency order, generates the HDL wrapper, and creates/builds the
 Vitis platform and standalone application from the checked-in XSA.
 
@@ -128,3 +128,96 @@ The default analysis input is `Data/833Hz/`. Start with `next_steps.txt` in the 
 Use only training/validation data for filter design and normalization;
 keep test recordings separate from the data directory used for design
 (`IMU_DATA_DIR` can select that directory).
+
+## DataHandler preprocessing hardware
+
+Open the existing `Vivado/Vivado.xpr` and the DataHandler block design.
+The source is `VivadoFiles/DataHandler.tcl`.
+
+DataFetcher (5.208 MHz) -> SampleCDC -> Compensation -> HLS filter ->
+Decimation -> Normalization -> future NN buffer (125 MHz processing clock).
+The raw logger remains connected directly to DataFetcher. The HLS filter
+is not available yet: the current internal connection is a temporary
+compensated bypass, not an anti-aliased filtered path.
+
+All samples are packed AZ, AY, AX, GZ, GY, GX (MSB to LSB), signed 16 bits
+per channel. Compensation and the HLS filter use 6 fractional bits on
+all axes, in m/s^2 or deg/s. Normalization outputs 12 fractional bits.
+Decimation retains valid sample indices 0,16,32,... (about 49 Hz).
+The normalizer uses fixed means and reciprocal standard deviations;
+default constants are identity placeholders. Fit only on training data:
+
+```matlab
+mu = mean(X_train,1);
+sigma = std(X_train,0,1);
+MU = round(mu * 2^6);
+K = round((1 ./ sigma) * 2^20);
+```
+
+Set MU_AX through MU_GZ and K_AX through K_GZ on the Normalization
+block. The datapath rounds and saturates its 16-bit output. No status
+or overflow ports are exported. The XPM FIFO full/empty and reset-busy
+signals are used internally to control transfers.
+
+Insert FIR_lowpass between Compensation and Decimation, connect the
+same clock/reset, then wire out_data/out_valid to data_in/activate
+and data_out/data_ready to Decimation data_in/activate.
+A genuinely raw or compensated unfiltered comparison requires its own
+sampling strategy to avoid aliasing.
+
+## IMU calibration and gravity compensation (HLS)
+
+`HlsFiles/imu_compensate/` is a Vitis HLS block that applies the bias/scale calibration and the
+causal gravity compensation from `analyzeCalibratedIMU.py` / `analyzeFilterSpecifications.m`.
+It sits between `SampleCDC` and the FIR filters, in the 125 MHz `clk` domain, and uses the same
+96-bit sample layout in and out (`AZ AY AX GZ GY GX`, int16 each).
+
+| port | direction | meaning |
+|---|---|---|
+| `data_in[95:0]` | in | raw sample from `SampleCDC/data_out` |
+| `data_in_ap_vld` | in | one-clock strobe, `SampleCDC/data_ready` (the "activate") |
+| `data_out[95:0]` | out | same layout: linear acceleration and bias-corrected rate, 1/64 (m/s^2 or deg/s) per LSB |
+| `data_out_ap_vld` | out | one-clock strobe for the next stage (the "data_ready") |
+| `status[1:0]`, `status_ap_vld` | out | bit 0 gravity gate open (stationary), bit 1 gyro bias tracking (valid together with `data_out`) |
+| `ap_clk`, `ap_rst` | in | `clk` and `SampleCDC/rst_out` (active high) |
+
+Synthesized for the PYNQ-Z2 (xc7z020) at 125 MHz, post-route in Vivado 2025.2: 5.6k LUT, 5.4k FF,
+4 DSP, 5 BRAM, timing met (6.9 ns achieved against an 8 ns clock). One sample takes at most 116
+clocks; 159,500 are available at 783.6 Hz, so the whole block shares a single 32x32 multiplier.
+
+There is no output during the first second after reset while gravity is initialised: hold the
+sensor still. All timing (window, dwell counts, gains, gyro integration step) uses the measured
+rate in `calibration.json` (783.6 Hz), not the nominal 833 Hz.
+
+The arithmetic is plain C++ in `imu_compensate.cpp` (about 200 lines): calibrate, trailing-window
+sums and gate, gyro bias, gravity propagate/correct, output. The gravity vector is renormalised
+with one Newton step (`v * (3 - |v|^2) / 2`), so there is no square root and no divider; shifts
+are plain floor shifts except where an output is rounded. `imu_constants.h` is generated:
+
+```bash
+# after every new calibration.json
+python3 PCFiles/imu_compensator.py --calibration AnalysisResults/<run>/calibration.json \
+    --vectors <raw recording.csv> --verify Data/calibration/<session>
+
+# C simulation + synthesis (settings64.sh from the Vivado/Vitis install)
+source <install>/Vitis/settings64.sh
+mkdir -p HlsFiles/imu_compensate/build && cd HlsFiles/imu_compensate/build
+vitis-run --mode hls --tcl ../run_hls.tcl            # C simulation, synthesis, writes imu_compensate_ip.zip
+```
+
+In the `DataHandler` block design, add `imu_compensate_ip.zip` to the IP repository and use it in
+place of the RTL module:
+
+```tcl
+create_bd_cell -type ip -vlnv xilinx.com:hls:imu_compensate:1.0 Compensation
+connect_bd_net [get_bd_pins SampleCDC/data_out]   [get_bd_pins Compensation/data_in]
+connect_bd_net [get_bd_pins SampleCDC/data_ready] [get_bd_pins Compensation/data_in_ap_vld]
+connect_bd_net [get_bd_pins SampleCDC/rst_out]    [get_bd_pins Compensation/ap_rst]
+connect_bd_net [get_bd_ports clk]                 [get_bd_pins Compensation/ap_clk]
+connect_bd_net [get_bd_pins Compensation/data_out]        [get_bd_pins Decimation/data_in]
+connect_bd_net [get_bd_pins Compensation/data_out_ap_vld] [get_bd_pins Decimation/activate]
+```
+
+`PCFiles/imu_compensator.py` is the bit-exact integer reference of the C++ (`--verify` compares it
+with the floating-point estimator over a whole session). `test_data/` holds raw samples and the
+expected outputs the C simulation replays.

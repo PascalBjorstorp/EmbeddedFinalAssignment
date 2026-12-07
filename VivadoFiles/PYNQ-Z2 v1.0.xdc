@@ -7,6 +7,7 @@
 
 set_property -dict { PACKAGE_PIN H16   IOSTANDARD LVCMOS33 } [get_ports { sysclk }]; #IO_L13P_T2_MRCC_35 Sch=sysclk
 create_clock -add -name sys_clk_pin -period 8.00 -waveform {0 4} [get_ports { sysclk }];
+create_generated_clock -name imu_fetch_clk -source [get_ports sysclk] -divide_by 24 [get_pins -quiet -hierarchical -filter {NAME =~ */IMU_Data_fetcher_0/clk_out}];
 
 ##Switches
 

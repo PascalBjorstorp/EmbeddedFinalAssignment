@@ -207,6 +207,7 @@ proc create_root_design { parentCell } {
   # Create ports
   set sysclk [ create_bd_port -dir I -type clk sysclk ]
   set_property -dict [ list \
+   CONFIG.FREQ_HZ {125000000} \
    CONFIG.PHASE {0.000} \
  ] $sysclk
   set rst [ create_bd_port -dir I -type rst rst ]
@@ -218,7 +219,8 @@ proc create_root_design { parentCell } {
   set en [ create_bd_port -dir I en ]
   set dataOUT [ create_bd_port -dir O -from 95 -to 0 dataOUT ]
   set dataReady [ create_bd_port -dir O dataReady ]
-  set clk_out [ create_bd_port -dir O clk_out ]
+  set clk_out [ create_bd_port -dir O -type clk clk_out ]
+  set_property CONFIG.FREQ_HZ 5208333 $clk_out
 
   # Create instance: CTRL_0, and set properties
   set block_name CTRL
@@ -256,6 +258,7 @@ proc create_root_design { parentCell } {
     CONFIG.DESIRED_FREQ {5000000} \
     CONFIG.MAIN_CLK_FREQ {125000000} \
   ] $clock_div_0
+  set_property CONFIG.FREQ_HZ 5208333 [get_bd_pins clock_div_0/out_clk]
 
 
   # Create port connections

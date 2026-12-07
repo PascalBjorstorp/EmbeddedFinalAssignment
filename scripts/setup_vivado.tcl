@@ -1,4 +1,4 @@
-# Recreate the two block designs in dependency order, then optionally build.
+# Recreate block designs in dependency order, then optionally build.
 set root [file dirname [file dirname [file normalize [info script]]]]
 set src [file join $root VivadoFiles]
 set out [file normalize [lindex $argv 0]]
@@ -15,11 +15,11 @@ add_files -norecurse [glob -directory $src *.vhd]
 add_files -fileset constrs_1 -norecurse [glob -directory $src *.xdc]
 update_compile_order -fileset sources_1
 
-foreach design {IMU_Data_fetcher IMU_data_transmitter} {
+foreach design {IMU_Data_fetcher DataHandler IMU_data_transmitter} {
     # For 2026.1, adapt only the exported version guard in memory.
     # The export still checks all required IPs/modules and validates the design.
     set path [file join $src ${design}.tcl]
-    if {$release eq "2025.2"} {
+    if {$release eq "2025.2" || $design eq "DataHandler"} {
         source $path
     } else {
         set fd [open $path r]
@@ -36,6 +36,8 @@ foreach design {IMU_Data_fetcher IMU_data_transmitter} {
     validate_bd_design
     save_bd_design
 }
+current_bd_design IMU_data_transmitter
+attach_datahandler
 set top [get_files -quiet */IMU_data_transmitter.bd]
 add_files -norecurse [make_wrapper -files $top -top]
 set_property top IMU_data_transmitter_wrapper [get_filesets sources_1]
