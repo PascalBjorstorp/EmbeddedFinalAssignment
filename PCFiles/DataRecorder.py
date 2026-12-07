@@ -12,10 +12,10 @@ import termios
 import time
 import tty
 
-from IMUProtocol import IMU_RATE_HZ, Decoder, add_serial_arguments, open_serial
+from IMUProtocol import IMU_RATE_HZ, Decoder, add_serial_arguments, open_serial, measure_sample_rate
 
 
-DATA_DIR = Path(__file__).resolve().parents[1] / "Data"
+DATA_DIR = Path(__file__).resolve().parents[1] / "Data" / "833Hz"
 CAPTURE_SECONDS = 3.0
 SHAPES = {
     b"1": "idle_hand",
@@ -127,7 +127,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     add_serial_arguments(parser)
     args = parser.parse_args()
-    if args.baud <= 0 or not 1 <= args.sample_rate <= 100000:
+    if args.baud <= 0 or (args.sample_rate is not None and not 1 <= args.sample_rate <= 100000):
         parser.error("baud and sample rate must be positive and sample rate <= 100000")
 
     try:
@@ -138,6 +138,12 @@ def main():
 
     try:
         with open_serial(serial, args) as port:
+            print("Measuring incoming IMU sample rate...", flush=True)
+            measured = measure_sample_rate(port)
+            if args.sample_rate is not None and abs(args.sample_rate / measured - 1) > 0.02:
+                raise ValueError("Requested sample rate differs from measured rate by more than 2%.")
+            sample_rate = args.sample_rate or measured
+            print(f"Nominal {IMU_RATE_HZ:g} Hz; measured {measured:.2f} Hz; using {sample_rate:.2f} Hz.", flush=True)
             keyboard = sys.stdin.fileno()
             original_settings = termios.tcgetattr(keyboard) if sys.stdin.isatty() else None
             try:
@@ -145,7 +151,7 @@ def main():
                     tty.setcbreak(keyboard)
                 print(f"Reading {args.port} at {args.baud} baud, 8N1.")
                 print(" | ".join(f"{key.decode()} {shape}" for key, shape in SHAPES.items()) + " | q quit", flush=True)
-                record_captures(port, keyboard, args.sample_rate)
+                record_captures(port, keyboard, sample_rate)
             finally:
                 if original_settings is not None:
                     termios.tcsetattr(keyboard, termios.TCSADRAIN, original_settings)

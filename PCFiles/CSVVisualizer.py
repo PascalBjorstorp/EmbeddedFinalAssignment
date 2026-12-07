@@ -287,7 +287,7 @@ class CaptureViewer:
         if not self.files:
             self.filename.configure(text=f"{self.shape.title()} captures")
             self.file_info.configure(text="0 captures")
-            self._show_message(f"No CSV captures in Data/{self.shape}/")
+            self._show_message(f"No CSV captures in {DATA_DIR / self.shape}/")
             self._draw_trajectory(None, "Select a recorded capture.")
             return
 
