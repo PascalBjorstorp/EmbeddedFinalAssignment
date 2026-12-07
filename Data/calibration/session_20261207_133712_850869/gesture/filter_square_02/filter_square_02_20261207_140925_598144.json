@@ -1,0 +1,174 @@
+{
+  "task": {
+    "id": "filter_square_02",
+    "stage": "gesture",
+    "name": "filter_square",
+    "repetition": 2,
+    "setup": "Hold the IMU as for gesture recognition. Draw squares only on GO cues. Vary natural orientation/size/speed between blocks.",
+    "phases": [
+      {
+        "label": "idle_before",
+        "seconds": 3,
+        "cue": "Hold still"
+      },
+      {
+        "label": "square_1",
+        "seconds": 3,
+        "cue": "GO: draw ONE square"
+      },
+      {
+        "label": "idle_1",
+        "seconds": 3,
+        "cue": "STOP and hold still"
+      },
+      {
+        "label": "square_2",
+        "seconds": 3,
+        "cue": "GO: draw ONE square"
+      },
+      {
+        "label": "idle_2",
+        "seconds": 3,
+        "cue": "STOP and hold still"
+      },
+      {
+        "label": "square_3",
+        "seconds": 3,
+        "cue": "GO: draw ONE square"
+      },
+      {
+        "label": "idle_3",
+        "seconds": 3,
+        "cue": "STOP and hold still"
+      }
+    ],
+    "gesture": "square"
+  },
+  "status": "accepted",
+  "recorded_at": "2026-12-07T14:09:25.631958",
+  "csv": "filter_square_02_20261207_140925_598144.csv",
+  "quality": {
+    "samples": 16461,
+    "host_rate_hz": 783.5147925201102,
+    "count_rate_hz": 783.8571428571429,
+    "near_rail_fraction": 0.0,
+    "repeated_fraction": 0.0,
+    "host_batch_max_gap_s": 0.03223699999999852,
+    "stream_errors": {
+      "crc_errors": 0,
+      "missing": 0,
+      "duplicates": 0,
+      "resets": 0,
+      "discarded_bytes": 0
+    },
+    "sequence_verified": true,
+    "mean_raw": [
+      870.7809975092644,
+      -510.80165239049876,
+      -8084.857177571229,
+      139.55689204787072,
+      104.73792600692546,
+      -69.67523236741388
+    ],
+    "std_raw": [
+      2561.812930691726,
+      1549.757066299814,
+      2441.73543924012,
+      2881.0358007525356,
+      1508.7859423488378,
+      2938.4572958229323
+    ]
+  },
+  "issues": [],
+  "warnings": [],
+  "phases": [
+    {
+      "label": "idle_before",
+      "seconds": 3,
+      "cue": "Hold still",
+      "cue_time_s": 8.816999979899265e-06,
+      "planned_time_s": 0.0,
+      "end_time_s": 3.000368136999896,
+      "first_row": 0,
+      "end_row_exclusive": 2347
+    },
+    {
+      "label": "square_1",
+      "seconds": 3,
+      "cue": "GO: draw ONE square",
+      "cue_time_s": 3.000368136999896,
+      "planned_time_s": 3.0,
+      "end_time_s": 6.000379086000066,
+      "first_row": 2347,
+      "end_row_exclusive": 4693
+    },
+    {
+      "label": "idle_1",
+      "seconds": 3,
+      "cue": "STOP and hold still",
+      "cue_time_s": 6.000379086000066,
+      "planned_time_s": 6.0,
+      "end_time_s": 9.0001184799994,
+      "first_row": 4693,
+      "end_row_exclusive": 7051
+    },
+    {
+      "label": "square_2",
+      "seconds": 3,
+      "cue": "GO: draw ONE square",
+      "cue_time_s": 9.0001184799994,
+      "planned_time_s": 9.0,
+      "end_time_s": 12.000340359999427,
+      "first_row": 7051,
+      "end_row_exclusive": 9398
+    },
+    {
+      "label": "idle_2",
+      "seconds": 3,
+      "cue": "STOP and hold still",
+      "cue_time_s": 12.000340359999427,
+      "planned_time_s": 12.0,
+      "end_time_s": 15.000536083000043,
+      "first_row": 9398,
+      "end_row_exclusive": 11757
+    },
+    {
+      "label": "square_3",
+      "seconds": 3,
+      "cue": "GO: draw ONE square",
+      "cue_time_s": 15.000536083000043,
+      "planned_time_s": 15.0,
+      "end_time_s": 18.000189673999557,
+      "first_row": 11757,
+      "end_row_exclusive": 14103
+    },
+    {
+      "label": "idle_3",
+      "seconds": 3,
+      "cue": "STOP and hold still",
+      "cue_time_s": 18.000189673999557,
+      "planned_time_s": 18.0,
+      "end_time_s": 21,
+      "first_row": 14103,
+      "end_row_exclusive": 16461
+    }
+  ],
+  "sequence_before_capture": 1503681,
+  "sequence_last": 1520142,
+  "stream_errors": {
+    "crc_errors": 0,
+    "missing": 0,
+    "duplicates": 0,
+    "resets": 0,
+    "discarded_bytes": 0
+  },
+  "protocol": "crc",
+  "baud": 4000000,
+  "timestamp": "Host monotonic batch arrival, relative seconds; not hardware sample time",
+  "phase_rows": "Zero-based, end exclusive; approximate host-cue alignment",
+  "units": "Raw signed int16 counts",
+  "nominal_odr_hz": 833,
+  "expected_effective_rate_hz": 783,
+  "accel_g_per_count": 0.000122,
+  "gyro_dps_per_count": 0.00875
+}

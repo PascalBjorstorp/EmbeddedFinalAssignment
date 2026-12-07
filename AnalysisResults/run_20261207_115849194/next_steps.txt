@@ -1,0 +1,17 @@
+STATUS: PROVISIONAL_RECOMMENDATION
+Analysis Fs: 783.006 Hz (Host-derived effective Fs (provisional))
+Starting point: nominal ODR 833 Hz; effective Fs 783.006 Hz; Fp 40.0 Hz; Fstop 205.0 Hz.
+FIR order 6, 3.8 ms delay, 4 multiplications/channel/sample, 10 fractional bits.
+IIR order 3, 5.7 ms DC delay, 2.2 ms passband delay spread, 10 multiplications/channel/sample, 10 fractional bits.
+Predicted worst motion RMS: FIR 102.7%, IIR 96.9%; median table-noise reduction -0.4 / 0.1 dB.
+Worst table-noise power above candidate Nyquist: 0.0% (potential aliasing; verify internal anti-aliasing).
+FIR has the lower or equal multiplication count at this ODR. FIR has constant group delay; IIR delay varies with frequency.
+Compare transition_tradeoff.csv: wider transition bands can substantially reduce order and delay.
+Lower-delay alternative: Fstop 245.0 Hz (FIR order 6, IIR order 3; <= 1.0 dB estimated noise-reduction loss).
+
+Record 3 more valid idle_hand captures (currently 0/3).
+Verify actual acquisition rate independently; host arrival estimates remain provisional.
+Use idle_table (or idle if stationary) for sensor noise; idle_hand for tremor; preserve sample order and never deduplicate current CSVs.
+Check data_quality.csv, acquisition_rate.csv, and capture_coverage.csv first.
+If filters exist, compare sampling_rate_comparison.csv, noise_characterization.csv and causal plots.
+Re-record at selected ODR and verify aliasing, motion preservation, quantized internal arithmetic and latency.

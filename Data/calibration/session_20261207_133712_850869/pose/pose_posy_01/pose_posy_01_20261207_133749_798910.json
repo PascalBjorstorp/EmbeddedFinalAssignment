@@ -1,0 +1,95 @@
+{
+  "task": {
+    "id": "pose_posy_01",
+    "stage": "pose",
+    "name": "pose_posy",
+    "repetition": 1,
+    "setup": "Support the IMU so its +Y axis points vertically UP. Do not touch it during recording. Use a rigid support.",
+    "phases": [
+      {
+        "label": "stationary",
+        "seconds": 10,
+        "cue": "Keep completely still"
+      }
+    ],
+    "axis": "y",
+    "sign": 1
+  },
+  "status": "accepted",
+  "recorded_at": "2026-12-07T13:37:49.814457",
+  "csv": "pose_posy_01_20261207_133749_798910.csv",
+  "quality": {
+    "samples": 7833,
+    "host_rate_hz": 783.3923615977117,
+    "count_rate_hz": 783.3,
+    "near_rail_fraction": 0.0,
+    "repeated_fraction": 0.0,
+    "host_batch_max_gap_s": 0.03257700000000008,
+    "stream_errors": {
+      "crc_errors": 0,
+      "missing": 0,
+      "duplicates": 0,
+      "resets": 0,
+      "discarded_bytes": 0
+    },
+    "sequence_verified": true,
+    "mean_raw": [
+      414.0865568747606,
+      7891.29018256096,
+      -559.7653517170943,
+      96.66117707136473,
+      -7.0813226094727435,
+      -13.680965147453083
+    ],
+    "std_raw": [
+      37.29795447059265,
+      20.426836229088604,
+      96.1663169478488,
+      115.36434480410576,
+      59.03000684260781,
+      25.693510524490005
+    ],
+    "settled_mean_accel_g": [
+      0.05048172037155694,
+      0.9627533673926989,
+      -0.06845886194746965
+    ],
+    "settled_gravity_norm_g": 0.9665035262723028,
+    "settled_accel_variation_g": 0.012508762891582434,
+    "settled_gyro_variation_dps": 1.1216336608313289
+  },
+  "issues": [],
+  "warnings": [
+    "Pose may be tilted; improve alignment for accurate scale calibration."
+  ],
+  "phases": [
+    {
+      "label": "stationary",
+      "seconds": 10,
+      "cue": "Keep completely still",
+      "cue_time_s": 1.60509998750058e-05,
+      "planned_time_s": 0.0,
+      "end_time_s": 10,
+      "first_row": 0,
+      "end_row_exclusive": 7833
+    }
+  ],
+  "sequence_before_capture": 26505,
+  "sequence_last": 34338,
+  "stream_errors": {
+    "crc_errors": 0,
+    "missing": 0,
+    "duplicates": 0,
+    "resets": 0,
+    "discarded_bytes": 0
+  },
+  "protocol": "crc",
+  "baud": 4000000,
+  "timestamp": "Host monotonic batch arrival, relative seconds; not hardware sample time",
+  "phase_rows": "Zero-based, end exclusive; approximate host-cue alignment",
+  "units": "Raw signed int16 counts",
+  "nominal_odr_hz": 833,
+  "expected_effective_rate_hz": 783,
+  "accel_g_per_count": 0.000122,
+  "gyro_dps_per_count": 0.00875
+}

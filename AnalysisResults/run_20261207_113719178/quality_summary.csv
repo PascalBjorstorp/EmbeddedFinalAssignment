@@ -1,0 +1,4 @@
+Reason,Files
+Host receive rate inconsistent with configured Fs,3
+OK (no producer sequence; provisional),50
+Possible clipping: more than 0.1 percent near rail,1
