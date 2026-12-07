@@ -7,10 +7,9 @@
 clear; clc; close all;
 
 %% USER SETTINGS
-cfg.root = fullfile(fileparts(mfilename('fullpath')), 'Data');
-if ~isfolder(cfg.root) && isfolder('Data'), cfg.root = 'Data'; end
+cfg.root = fullfile(fileparts(mfilename('fullpath')), 'Data','833Hz');
 if ~isempty(getenv('IMU_DATA_DIR')), cfg.root=getenv('IMU_DATA_DIR'); end
-cfg.nominalFs = 6664;               % nominal native acquisition rate (Hz); verify on hardware
+cfg.nominalFs = 833;               % nominal native acquisition rate (Hz); verify on hardware
 cfg.Fs = cfg.nominalFs;              % set measured rate here if independently verified
 cfg.autoRate = true;                % infer an effective rate from independent host timestamps
 cfg.rateConsensusTolerance = .02;   % maximum relative difference between captures
@@ -41,7 +40,7 @@ cfg.Rp = 1;                         % passband ripple / max IIR loss (dB)
 cfg.As = 40;                        % minimum stopband attenuation (dB)
 cfg.samplesPerPeriod = 10;          % desired minimum at passband edge
 cfg.nyquistFraction = 0.8;          % reserve 20% Nyquist guard band
-cfg.candidateRates = [104 208 416 833 1666 3332 6664];
+cfg.candidateRates = [104 208 416 833];
 cfg.maxFIROrder = 2048;
 cfg.minCoeffFrac = 10;              % start searching fractional precision here
 cfg.maxCoeffFrac = 30;              % search precision automatically, not internal accumulator width
@@ -76,7 +75,7 @@ cfg.output = fullfile(fileparts(mfilename('fullpath')), 'AnalysisResults', ...
 if ~isempty(getenv('IMU_ANALYSIS_OUTPUT')), cfg.output=getenv('IMU_ANALYSIS_OUTPUT'); end
 
 %% 1. LOAD AND CHECK DATA
-assert(isfolder(cfg.root), 'Data folder not found: %s', cfg.root);
+if ~isfolder(cfg.root), mkdir(cfg.root); end
 assert(cfg.Fs>0 && cfg.segmentSeconds>0 && cfg.passEnergy>0 && ...
     cfg.passEnergy<cfg.stopEnergy && cfg.stopEnergy<1, 'Invalid analysis settings.');
 if ~isfolder(cfg.output), mkdir(cfg.output); end
@@ -264,8 +263,11 @@ end
 % Require samples-per-period and Nyquist margin. Also check movement energy
 % retained below the guarded candidate Nyquist, using all informative axes.
 % This is spectral screening, not actual sensor performance at lower ODR.
-rates=unique([cfg.candidateRates cfg.nominalFs]); rates=rates(rates<=cfg.nominalFs);
-template=struct('Fs_Hz',NaN,'SamplesPerPeriod',NaN,'GuardedNyquist_Hz',NaN, ...
+nominalRates=unique([cfg.candidateRates cfg.nominalFs]); nominalRates=nominalRates(nominalRates<=cfg.nominalFs);
+% Lower ODRs are predictions using the measured native clock ratio.
+% Design the native-rate filter at the actual measured frequency.
+rates=nominalRates*(cfg.Fs/cfg.nominalFs);
+template=struct('NominalODR_Hz',NaN,'Fs_Hz',NaN,'SamplesPerPeriod',NaN,'GuardedNyquist_Hz',NaN, ...
         'WorstMotionBelowGuard_pct',NaN,'Eligible',false, ...
         'MaxTableNoiseAboveNyquist_pct',NaN, ...
         'FIR_Order',NaN,'IIR_Order',NaN,'FIR_Ripple_dB',NaN,'FIR_StopAtten_dB',NaN, ...
@@ -282,7 +284,7 @@ for rateIndex=1:numel(rates)
     keep=motionBelow(f,E,informative,guard);
     eligible=fs/fp>=cfg.samplesPerPeriod && guard>=fsb && keep>=cfg.stopEnergy;
     r=template;
-    r.Fs_Hz=fs; r.SamplesPerPeriod=fs/fp; r.GuardedNyquist_Hz=guard;
+    r.NominalODR_Hz=nominalRates(rateIndex); r.Fs_Hz=fs; r.SamplesPerPeriod=fs/fp; r.GuardedNyquist_Hz=guard;
     r.WorstMotionBelowGuard_pct=100*keep; r.Eligible=eligible;
     % Noise above the candidate Nyquist could alias if decimation/ODR filtering is insufficient.
     r.MaxTableNoiseAboveNyquist_pct=100*max(1-powerBelow(f,noise,fs/2));
@@ -319,7 +321,15 @@ if isempty(designs)
     writeGuidance(cfg,coverage,rateInfo,"NO_VALID_FILTER_PAIR","Review sampling_rate_comparison.csv. No candidate meets both quantized response and motion retention requirements.");
     return;
 end
-selected=designs(1); % smallest eligible rate; all designs saved for comparison
+% Export filters for the actual configured hardware rate. Lower ODRs are
+% exploratory only and would require new physical recordings to validate.
+native=find([designs.Fs]==rates(end),1);
+if isempty(native)
+    writeGuidance(cfg,coverage,rateInfo,"NO_VALID_NATIVE_FILTER_PAIR", ...
+        "No valid filter pair at the configured 833 Hz ODR. Inspect the spectra and sampling_rate_comparison.csv.");
+    return;
+end
+selected=designs(native);
 if provisional
     fprintf('\nPROVISIONAL recommendation (acquisition continuity not fully verified)\n');
 else, fprintf('\nRecommendation for the recorded movement classes\n'); end
@@ -375,10 +385,10 @@ for a=1:6
 end
 sgtitle(records(k).name,'Interpreter','none'); savePlot(fig,cfg.output,'05_filtered_example');
 end
-recommendation=table(selected.Fs,fp,fsb,cfg.Rp,cfg.As,numel(b)-1, ...
+recommendation=table(selRow.NominalODR_Hz,selected.Fs,fp,fsb,cfg.Rp,cfg.As,numel(b)-1, ...
     rateTable.IIR_Order(rateTable.Fs_Hz==selected.Fs),selected.Fc,cfg.firFrac,cfg.iirFrac,maxPole, ...
     provisional, ...
-    'VariableNames',{'Fs_Hz','Fp_Hz','Fstop_Hz','Rp_dB','As_dB','FIR_Order','IIR_Order', ...
+    'VariableNames',{'NominalODR_Hz','Fs_Hz','Fp_Hz','Fstop_Hz','Rp_dB','As_dB','FIR_Order','IIR_Order', ...
     'IIR_Cutoff_Hz','FIR_FractionalBits','IIR_FractionalBits','QuantizedMaxPole','Provisional'});
 writetable(recommendation,fullfile(cfg.output,'recommended_design.csv'));
 % The FIR/IIR choice is application-dependent; compare latency, phase and
@@ -406,14 +416,14 @@ if selRow.FIR_MultiplicationsPerSample<=selRow.IIR_MultiplicationsPerSample
     costChoice="FIR has the lower or equal multiplication count at this ODR.";
 else, costChoice="IIR has the lower multiplication count at this ODR."; end
 if provisional, state="PROVISIONAL_RECOMMENDATION"; else, state="READY_FOR_FILTER_VALIDATION"; end
-details=sprintf(['Starting point: nominal ODR %.0f Hz; Fp %.1f Hz; Fstop %.1f Hz.\n' ...
+details=sprintf(['Starting point: nominal ODR %.0f Hz; effective Fs %.3f Hz; Fp %.1f Hz; Fstop %.1f Hz.\n' ...
     'FIR order %d, %.1f ms delay, %d multiplications/channel/sample, %d fractional bits.\n' ...
     'IIR order %d, %.1f ms DC delay, %.1f ms passband delay spread, %d multiplications/channel/sample, %d fractional bits.\n' ...
     'Predicted worst motion RMS: FIR %.1f%%, IIR %.1f%%; median table-noise reduction %.1f / %.1f dB.\n' ...
     'Worst table-noise power above candidate Nyquist: %.1f%% (potential aliasing; verify internal anti-aliasing).\n' ...
     '%s FIR has constant group delay; IIR delay varies with frequency.\n' ...
     'Compare transition_tradeoff.csv: wider transition bands can substantially reduce order and delay.\n%s'], ...
-    selected.Fs,fp,fsb,selRow.FIR_Order,selRow.FIR_Delay_ms,selRow.FIR_MultiplicationsPerSample,cfg.firFrac, ...
+    selRow.NominalODR_Hz,selected.Fs,fp,fsb,selRow.FIR_Order,selRow.FIR_Delay_ms,selRow.FIR_MultiplicationsPerSample,cfg.firFrac, ...
     selRow.IIR_Order,selRow.IIR_DC_Delay_ms,selRow.IIR_PassbandDelaySpread_ms,selRow.IIR_MultiplicationsPerSample,cfg.iirFrac, ...
     selRow.FIR_WorstMotionRMS_pct,selRow.IIR_WorstMotionRMS_pct,selRow.FIR_NoiseRMS_Reduction_dB,selRow.IIR_NoiseRMS_Reduction_dB, ...
     selRow.MaxTableNoiseAboveNyquist_pct,costChoice,alternativeNote);
@@ -717,7 +727,7 @@ end
 function [b,sos,Fc,ff,hf,hi,m]=designFilters(fs,fp,fsb,cfg)
     dp=(10^(.95*cfg.Rp/20)-1)/(10^(.95*cfg.Rp/20)+1); ds=10^(-(cfg.As+1)/20);
     % firpmord is a starting estimate; check the actual response and grow order.
-    n=firpmord([fp fsb],[1 0],[dp ds],fs); n=max(2,2*ceil(n/2));
+    n=firpmord([fp fsb],[1 0],[dp ds],fs); n=max(4,2*ceil(n/2));
     ff=unique([linspace(0,fs/2,32769)';fp;fsb]);
     % Dense linear grid plus exact band edges; sufficient for these orders.
     while n<=cfg.maxFIROrder

@@ -17,7 +17,7 @@ import time
 
 import numpy as np
 
-from IMUProtocol import Decoder, add_serial_arguments, open_serial
+from IMUProtocol import Decoder, add_serial_arguments, open_serial, measure_sample_rate
 
 STANDARD_GRAVITY = 9.80665
 ACCEL_G_PER_LSB = 0.000122
@@ -44,7 +44,7 @@ def arguments():
 
     if args.baud <= 0:
         parser.error("--baud must be positive")
-    if args.sample_rate <= 0:
+    if args.sample_rate is not None and args.sample_rate <= 0:
         parser.error("--sample-rate must be positive")
     if not 0 < args.window <= 3600:
         parser.error("--window must be between 0 and 3600 seconds")
@@ -190,6 +190,15 @@ def main():
 
     try:
         port = open_serial(serial, args)
+        try:
+            print("Measuring incoming IMU sample rate...", flush=True)
+            measured = measure_sample_rate(port)
+            if args.sample_rate is not None and abs(args.sample_rate / measured - 1) > 0.02:
+                raise ValueError("Requested sample rate differs from measured rate by more than 2%.")
+            args.sample_rate = args.sample_rate or measured
+        except (OSError, ValueError):
+            port.close()
+            raise
     except (serial.SerialException, OSError, ValueError) as exc:
         print(
             f"Cannot open {args.port}: {exc}\n"

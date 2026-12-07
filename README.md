@@ -108,19 +108,23 @@ python3 -m pip install pyserial numpy matplotlib
 python3 PCFiles/DataRecorder.py --port /dev/ttyUSB1
 ```
 
+Default IMU ODR: 833 Hz (both sensors). The PC tools measure the effective
+rate on startup and use it for sample timestamps; an unexpected rate is rejected.
+The FPGA checks the sensor identity and configuration readback before streaming.
+If readback fails, all LEDs light; check the IMU and reset with BTN0.
 Default UART: 4 Mbaud, 8N1. The updated firmware and Python decoder must be
 used together (19-byte packets with sequence and CRC16). Only one program
 can open the serial port at a time.
 
 Recorder keys: 1 idle hand, 2 square, 3 triangle, 4 circle, 5 stroke,
-6 idle table, Q quit. Three-second captures are stored under `Data/`;
+6 idle table, Q quit. Three-second captures are stored under `Data/833Hz/`; older high-rate recordings remain untouched.
 incomplete captures are discarded. Use `DataVisualizer.py` for live
 readings and `CSVVisualizer.py` to browse recordings.
 
 ## Filter analysis
 
 Run `IMU_Filter_Analysis_Freehand.m` in MATLAB with Signal Processing Toolbox.
-Start with `next_steps.txt` in the generated analysis output directory.
+The default analysis input is `Data/833Hz/`. Start with `next_steps.txt` in the generated analysis output directory.
 Use only training/validation data for filter design and normalization;
 keep test recordings separate from the data directory used for design
 (`IMU_DATA_DIR` can select that directory).

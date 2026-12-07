@@ -3,9 +3,12 @@ import binascii
 from dataclasses import dataclass
 import struct
 import re
+import select
+import time
+from statistics import median
 
 DEFAULT_BAUD = 4_000_000
-IMU_RATE_HZ = 6664.0  # Nominal ODR; measure the real hardware rate later.
+IMU_RATE_HZ = 833.0  # Nominal sensor ODR; actual rate is measured on connection.
 SYNC_BYTE = 0xA5
 RESET_BYTE = 0x5A
 BODY = struct.Struct("<BIhhhhhh")
@@ -103,10 +106,50 @@ def add_serial_arguments(parser):
     """Common serial options for the recorder and live plotter."""
     parser.add_argument("--port", default="/dev/ttyUSB1", help="Serial device")
     parser.add_argument("--baud", type=int, default=DEFAULT_BAUD, help="Baud rate")
-    parser.add_argument("--sample-rate", type=float, default=IMU_RATE_HZ,
-                        help="Sample rate used for timestamps (default: 6664 Hz)")
+    parser.add_argument("--sample-rate", type=float, default=None,
+                        help="Override measured sample rate in Hz (default: automatic)")
 
 
 def open_serial(serial, args):
     """Open the same 8N1 link for both PC programs."""
     return serial.Serial(args.port, args.baud, timeout=0, exclusive=True)
+
+
+def measure_sample_rate(port, duration=2.0, timeout=8.0):
+    """Estimate producer rate from CRC-checked sequences and host batch arrivals."""
+    decoder = Decoder()
+    points = []
+    baseline = None
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if not select.select([port], [], [], min(0.1, max(0, deadline - time.monotonic())))[0]:
+            continue
+        chunk = port.read(min(port.in_waiting or 1, 65536))
+        stamp = time.monotonic()
+        frames = decoder.feed(chunk)
+        for frame in frames:
+            if frame.reset:
+                points.clear()
+                baseline = None
+            elif frame is frames[-1]:
+                if not points:
+                    # Opening mid-frame can produce a false sync candidate.
+                    # Measure errors only after the first valid batch.
+                    baseline = (decoder.missing, decoder.crc_errors, decoder.duplicates)
+                points.append((stamp, frame.index))
+        if len(points) < 8 or points[-1][0] - points[0][0] < duration:
+            continue
+        # Long-baseline median slopes suppress USB delivery jitter.
+        stride = max(1, len(points) // 24)
+        subset = points[::stride]
+        slopes = [(j[1]-i[1])/(j[0]-i[0]) for n, i in enumerate(subset)
+                  for j in subset[n+1:] if j[0]-i[0] >= duration/2]
+        if not slopes:
+            continue
+        rate = median(slopes)
+        if (decoder.missing, decoder.crc_errors, decoder.duplicates) != baseline:
+            raise ValueError("Stream errors during rate measurement; check FPGA and UART.")
+        if abs(rate / IMU_RATE_HZ - 1) > 0.15:
+            raise ValueError(f"Measured {rate:.1f} Hz, expected nominal {IMU_RATE_HZ:g} Hz; check FPGA bitstream.")
+        return rate
+    raise ValueError("Cannot measure IMU rate: no stable stream. Check sensor, FPGA and reset.")
