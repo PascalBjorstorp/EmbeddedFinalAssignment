@@ -26,3 +26,11 @@ Vivado
 *.json
 # Generated setup workspaces
 .build/
+
+# Gesture recordings need phase labels, provenance and session metadata.
+!Data/circle/*.json
+!Data/square/*.json
+!Data/triangle/*.json
+!Data/stroke/*.json
+!Data/idle/*.json
+!Data/guided/**/*.json

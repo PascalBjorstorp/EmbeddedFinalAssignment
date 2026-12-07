@@ -1,0 +1,57 @@
+{
+  "shape": "idle",
+  "session": "legacy_20261207_afternoon",
+  "csv": "idle_20261207_144835_448571.csv",
+  "sample_rate_hz": 788.0654411177447,
+  "samples": 4697,
+  "status": "accepted",
+  "source": "reconstructed_legacy",
+  "training_only": true,
+  "sequence_verified": false,
+  "original_sha256": "3ec249090af28edea2823f22160824a1cbd0cc0311d0241b2fa7efc45ce65f5f",
+  "original_samples": 2333,
+  "original_duration_s": 2.975965,
+  "anchor_reliable": true,
+  "anchor_gyro_rms_dps": 1.2372336759602875,
+  "anchor_accel_variation_g": 0.018569737190517046,
+  "anchor_gravity_norm_error_g": 0.0070163768819979655,
+  "gravity_start": [
+    -0.0523681884265513,
+    0.030653826687911327,
+    -0.9981572600298556
+  ],
+  "gravity_end": [
+    -0.0572494602136001,
+    0.03874342019663744,
+    -0.9976078621866973
+  ],
+  "calibration_file": "AnalysisResults/calibrated_20261207_142139/calibration.json",
+  "phases": [
+    {
+      "label": "before",
+      "first_row": 0,
+      "end_row_exclusive": 1576,
+      "cue_time_s": 0.0,
+      "end_time_s": 1.9998339195850234,
+      "synthetic": true
+    },
+    {
+      "label": "gesture",
+      "first_row": 1576,
+      "end_row_exclusive": 3909,
+      "cue_time_s": 1.9998339195850234,
+      "end_time_s": 4.960247964249909,
+      "synthetic": false
+    },
+    {
+      "label": "after",
+      "first_row": 3909,
+      "end_row_exclusive": 4697,
+      "cue_time_s": 4.960247964249909,
+      "end_time_s": 5.960164924042421,
+      "synthetic": true
+    }
+  ],
+  "time_basis": "uniform sample index / measured rate; original host timestamps retained in backup",
+  "session_basis": "inferred from original filename date and morning/afternoon; not verified session identity"
+}
