@@ -2,7 +2,7 @@
 """Fixed-point IMU calibration + gravity compensation (reference model for the HLS block).
 
 Integer-only counterpart of analyzeCalibratedIMU.py (apply/propagate) and
-analyzeFilterSpecifications.m (compensateLocal). HlsFiles/imu_compensate/imu_compensate.cpp is a
+analyzeFilterSpecifications.m (compensateLocal). VitisFiles/hls/imu_compensate/imu_compensate.cpp is a
 line-for-line port of `Compensator.sample()` below, so the two agree bit for bit.
 
 Per raw sample (ax ay az gx gy gz, int16 counts):
@@ -30,7 +30,7 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-HLS_DIR = ROOT / "HlsFiles" / "imu_compensate"
+HLS_DIR = ROOT / "VitisFiles" / "hls" / "imu_compensate"
 
 A_LSB = .000122          # g per count (+-4 g range), as in analyzeCalibratedIMU.py
 W_LSB = .00875           # dps per count (+-250 dps range)

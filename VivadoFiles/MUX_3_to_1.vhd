@@ -11,12 +11,14 @@ entity MUX_3_to_1 is
         data_in3       : in  STD_LOGIC_VECTOR(95 downto 0);
         data_ready3    : in  STD_LOGIC;
         data_out       : out STD_LOGIC_VECTOR(95 downto 0);
-        data_ready_out : out STD_LOGIC
+        data_ready_out : out STD_LOGIC;
+        filtered_ready : out STD_LOGIC
     );
 end MUX_3_to_1;
 
 architecture Behavioral of MUX_3_to_1 is
 begin
+    filtered_ready <= data_ready2 when sel = "01" else data_ready3 when sel = "10" else '0';
     process (sel, data_in1, data_ready1, data_in2, data_ready2,
              data_in3, data_ready3)
     begin

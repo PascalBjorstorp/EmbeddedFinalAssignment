@@ -1,57 +1,61 @@
-# Recreate block designs in dependency order, then optionally build.
+# Build the current block design hierarchy in the repository's Vivado folder.
 set root [file dirname [file dirname [file normalize [info script]]]]
 set src [file join $root VivadoFiles]
 set out [file normalize [lindex $argv 0]]
 set build [lindex $argv 1]
-if {[file exists [file join $out vivado]]} {error "Vivado output already exists: $out/vivado"}
+set project [file join $root Vivado]
 set release [version -short]
-if {$release ni {2025.2 2026.1}} {error "Use Vivado 2025.2 or 2026.1 for this design"}
-
-create_project IMU [file join $out vivado] -part xc7z020clg400-1
+set_param general.maxThreads 2
+if {$release ni {2025.2 2026.1}} {error "Use Vivado 2025.2 or 2026.1"}
+if {[file exists [file join $project Vivado.xpr]]} {error "Move the existing Vivado project to a backup before rebuilding"}
+create_project Vivado $project -part xc7z020clg400-1
 set_property target_language VHDL [current_project]
-# The exported PS configuration and XDC contain the board settings explicitly.
-# The optional board catalog is not required for project reconstruction.
-add_files -norecurse [glob -directory $src *.vhd]
+set_property XPM_LIBRARIES {XPM_CDC XPM_MEMORY XPM_FIFO} [current_project]
+set_property ip_repo_paths [list [file join $out ip]] [current_project]
+update_ip_catalog
+foreach core {imu_compensate FIR_lowpass IIR_lowpass} {
+    if {![llength [get_ipdefs -all xilinx.com:hls:$core:1.0]]} {error "Missing HLS IP: $core"}
+}
+foreach f {CTRL.vhd addrSM.vhd clock_div.vhd bram_writer.vhd imu_sample_cdc.vhd MUX_3_to_1.vhd Decimation.vhd Normalization.vhd window.vhd} {
+    add_files -norecurse [file join $src $f]
+}
 add_files -fileset constrs_1 -norecurse [glob -directory $src *.xdc]
 update_compile_order -fileset sources_1
 
-foreach design {IMU_Data_fetcher DataHandler IMU_data_transmitter} {
-    # For 2026.1, adapt only the exported version guard in memory.
-    # The export still checks all required IPs/modules and validates the design.
-    set path [file join $src ${design}.tcl]
-    if {$release eq "2025.2" || $design eq "DataHandler"} {
-        source $path
-    } else {
-        set fd [open $path r]
-        set script [read $fd]
-        close $fd
-        if {![regsub -line {^set scripts_vivado_version [0-9]+\.[0-9]+} $script "set scripts_vivado_version $release" script]} {
-            error "Missing version guard in $path"
-        }
-        eval $script
-    }
-    set bd [get_files -quiet */${design}.bd]
+foreach design {IMU_Data_fetcher DataHandler bramHandling ps_side IMU_data_transmitter} {
+    set path [file join $src $design.tcl]
+    set fd [open $path r]
+    set script [read $fd]
+    close $fd
+    regsub -line {^set scripts_vivado_version [0-9]+\.[0-9]+} $script "set scripts_vivado_version $release" script
+    eval $script
+    set bd [get_files -quiet */$design.bd]
     if {[llength $bd] != 1} {error "Failed to create $design"}
     current_bd_design $design
     validate_bd_design
     save_bd_design
 }
-current_bd_design IMU_data_transmitter
-attach_datahandler
 set top [get_files -quiet */IMU_data_transmitter.bd]
 add_files -norecurse [make_wrapper -files $top -top]
 set_property top IMU_data_transmitter_wrapper [get_filesets sources_1]
 update_compile_order -fileset sources_1
 generate_target all $top
-
+set tb [file join $src sim tb_datahandler.vhd]
+if {[file exists $tb]} {
+    add_files -fileset sim_1 -norecurse $tb
+    set_property FILE_TYPE {VHDL 2008} [get_files $tb]
+    set_property top tb_datahandler [get_filesets sim_1]
+}
 if {$build eq "1"} {
     launch_runs impl_1 -to_step write_bitstream -jobs $::env(IMU_JOBS)
     wait_on_run impl_1
     if {![string match "*write_bitstream Complete*" [get_property STATUS [get_runs impl_1]]]} {
-        error "Implementation did not complete; inspect vivado/IMU.runs"
+        error "Implementation did not complete; inspect Vivado/Vivado.runs"
     }
     open_run impl_1
+    report_timing_summary -file [file join $out timing.rpt]
+    report_utilization -file [file join $out utilization.rpt]
     write_hw_platform -fixed -include_bit -force -file [file join $out IMU_data_transmitter_wrapper.xsa]
 }
-puts "Vivado project: $out/vivado/IMU.xpr"
+puts "Vivado project: $project/Vivado.xpr"
 close_project

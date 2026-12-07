@@ -46,7 +46,7 @@ if { [string first $scripts_vivado_version $current_vivado_version] == -1 } {
 
 # The design that will be created by this Tcl script contains the following 
 # block design container source references:
-# IMU_Data_fetcher, filterSelector, ps_side, bramHandling
+# IMU_Data_fetcher, DataHandler, ps_side, bramHandling
 
 # Please add the sources before sourcing this Tcl script.
 
@@ -135,7 +135,7 @@ set bCheckIPsPassed 1
 # CHECK Block Design Container Sources
 ##################################################################
 set bCheckSources 1
-set list_bdc_active "IMU_Data_fetcher, filterSelector, ps_side, bramHandling"
+set list_bdc_active "IMU_Data_fetcher, DataHandler, ps_side, bramHandling"
 
 array set map_bdc_missing {}
 set map_bdc_missing(ACTIVE) ""
@@ -144,7 +144,7 @@ set map_bdc_missing(BDC) ""
 if { $bCheckSources == 1 } {
    set list_check_srcs "\ 
 IMU_Data_fetcher \
-filterSelector \
+DataHandler \
 ps_side \
 bramHandling \
 "
@@ -217,7 +217,7 @@ proc create_root_design { parentCell } {
   set_property -dict [list \
   SRC_RM_MAP./bramHandling_0.bramHandling {bramHandling_inst_0} \
   SRC_RM_MAP./ps_side_0.ps_side {ps_side_inst_0} \
-  SRC_RM_MAP./filterSelector_0.filterSelector {filterSelector_inst_0} \
+  SRC_RM_MAP./DataHandler_0.DataHandler {DataHandler_inst_0} \
   SRC_RM_MAP./IMU_Data_fetcher_0.IMU_Data_fetcher {IMU_Data_fetcher_inst_0} \
 ] [get_bd_designs $design_name]
 
@@ -260,19 +260,19 @@ proc create_root_design { parentCell } {
 
   set_property SELECTED_SIM_MODEL rtl  $IMU_Data_fetcher_0
 
-  # Create instance: filterSelector_0, and set properties
-  set filterSelector_0 [ create_bd_cell -type container -reference filterSelector filterSelector_0 ]
+  # Create instance: DataHandler_0, and set properties
+  set DataHandler_0 [ create_bd_cell -type container -reference DataHandler DataHandler_0 ]
   set_property -dict [list \
-    CONFIG.ACTIVE_SIM_BD {filterSelector.bd} \
-    CONFIG.ACTIVE_SYNTH_BD {filterSelector.bd} \
+    CONFIG.ACTIVE_SIM_BD {DataHandler.bd} \
+    CONFIG.ACTIVE_SYNTH_BD {DataHandler.bd} \
     CONFIG.ENABLE_DFX {0} \
-    CONFIG.LIST_SIM_BD {filterSelector.bd} \
-    CONFIG.LIST_SYNTH_BD {filterSelector.bd} \
+    CONFIG.LIST_SIM_BD {DataHandler.bd} \
+    CONFIG.LIST_SYNTH_BD {DataHandler.bd} \
     CONFIG.LOCK_PROPAGATE {0} \
-  ] $filterSelector_0
+  ] $DataHandler_0
 
 
-  set_property SELECTED_SIM_MODEL rtl  $filterSelector_0
+  set_property SELECTED_SIM_MODEL rtl  $DataHandler_0
 
   # Create instance: ps_side_0, and set properties
   set ps_side_0 [ create_bd_cell -type container -reference ps_side ps_side_0 ]
@@ -318,26 +318,27 @@ proc create_root_design { parentCell } {
   [get_bd_ports led]
   connect_bd_net -net MISO_0_1  [get_bd_ports MISO] \
   [get_bd_pins IMU_Data_fetcher_0/MISO]
+  connect_bd_net -net fetch_clk [get_bd_pins IMU_Data_fetcher_0/clk_out] [get_bd_pins DataHandler_0/fetch_clk]
   connect_bd_net -net activate_1  [get_bd_pins IMU_Data_fetcher_0/dataReady] \
-  [get_bd_pins filterSelector_0/activate]
+  [get_bd_pins DataHandler_0/activate]
   connect_bd_net -net data_in_1  [get_bd_pins IMU_Data_fetcher_0/dataOUT] \
-  [get_bd_pins filterSelector_0/data_in]
+  [get_bd_pins DataHandler_0/data_in]
   connect_bd_net -net en_0_1  [get_bd_ports en] \
   [get_bd_pins IMU_Data_fetcher_0/en]
-  connect_bd_net -net filterSelector_0_data_out  [get_bd_pins filterSelector_0/data_out] \
+  connect_bd_net -net DataHandler_0_data_out  [get_bd_pins DataHandler_0/data_out] \
   [get_bd_pins bramHandling_0/sample_data]
-  connect_bd_net -net filterSelector_0_data_ready  [get_bd_pins filterSelector_0/data_ready] \
+  connect_bd_net -net DataHandler_0_data_ready  [get_bd_pins DataHandler_0/data_ready] \
   [get_bd_pins bramHandling_0/sample_valid]
   connect_bd_net -net rst_0_1  [get_bd_ports rst] \
   [get_bd_pins IMU_Data_fetcher_0/rst] \
   [get_bd_pins bramHandling_0/rst] \
-  [get_bd_pins filterSelector_0/rst]
+  [get_bd_pins DataHandler_0/rst]
   connect_bd_net -net sel_0_1  [get_bd_ports sel] \
-  [get_bd_pins filterSelector_0/sel]
+  [get_bd_pins DataHandler_0/sel]
   connect_bd_net -net sysclk_0_1  [get_bd_ports sysclk] \
   [get_bd_pins IMU_Data_fetcher_0/sysclk] \
   [get_bd_pins bramHandling_0/clk] \
-  [get_bd_pins filterSelector_0/clk]
+  [get_bd_pins DataHandler_0/clk]
 
   # Create address segments
   assign_bd_address -offset 0x40000000 -range 0x00002000 -target_address_space [get_bd_addr_spaces ps_side_0/processing_system7_0/Data] [get_bd_addr_segs ps_side_0/axi_bram_ctrl_0/S_AXI/Mem0] -force

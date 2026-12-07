@@ -40,6 +40,8 @@ def arguments():
         action="store_true",
         help="Plot raw signed int16 readings",
     )
+    parser.add_argument("--compensated", action="store_true",
+                        help="UART contains compensated FIR/IIR Q6 physical values (SW=01/10)")
     args = parser.parse_args()
 
     if args.baud <= 0:
@@ -81,6 +83,10 @@ class LivePlot:
             (self.gyro_ax, "Angular velocity", "deg/s", "G", GYRO_DPS_PER_LSB, 2),
             (self.acc_ax, "Acceleration", "m/s²", "A", ACCEL_MPS2_PER_LSB, 3),
         ):
+            if args.compensated:
+                scale = 1/64
+                if prefix == "A":
+                    title = "Linear acceleration"
             axis.set_title(title)
             axis.set_ylabel("Raw signed int16" if args.raw else f"{title} ({unit})")
             axis.grid(True, alpha=0.3)
@@ -165,8 +171,8 @@ class LivePlot:
                 readings = "  ".join(f"{prefix}{name} {value:{fmt}}"
                                      for name, value in zip("XYZ", channels[-1]))
                 status.set_text(f"{readings}{'' if self.args.raw else ' ' + unit}   {stats}")
-        elif self.last_rx is None or wall_now - self.last_rx > 2:
-            message = ("No complete IMU packets received yet   "
+        if self.last_rx is None or wall_now - self.last_rx > 2:
+            message = ("No recent complete IMU packets   "
                        f"Discarded bytes: {self.decoder.discarded_bytes}")
             for _, _, status, *_ in self.panels:
                 status.set_text(message)

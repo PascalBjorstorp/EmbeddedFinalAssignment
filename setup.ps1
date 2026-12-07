@@ -10,10 +10,10 @@ function Show-Usage {
     @"
 Usage: .\setup.ps1 [all|quick|vivado|hardware|software|check]
   all       Rebuild FPGA hardware and Vitis application (default)
-  quick     Recreate Vivado project and build software using checked-in XSA
+  quick     Alias for all (build matching hardware and software)
   vivado    Recreate Vivado project only
   hardware  Recreate Vivado project, build bitstream and export XSA
-  software  Build platform/application from generated or checked-in XSA
+  software  Build platform/application from generated or explicitly selected XSA
   check     Detect installed tools without building anything
 Set IMU_BUILD_DIR for a separate output directory (default: .build).
 "@
@@ -106,7 +106,7 @@ try {
     }
     $env:IMU_BUILD_DIR = $buildDir
     if (-not $env:IMU_JOBS) {
-        $env:IMU_JOBS = "8"
+        $env:IMU_JOBS = "2"
     }
     if ($env:IMU_XSA) {
         $env:IMU_XSA = [IO.Path]::GetFullPath($env:IMU_XSA)
@@ -143,9 +143,10 @@ try {
         if ($Mode -eq "quick") { $Mode = "all" }
     }
     if ($Mode -eq "check") { exit 0 }
+    if ($Mode -eq "quick") { $Mode = "all" }
 
-    if ($Mode -ne "software" -and (Test-Path -LiteralPath (Join-Path $buildDir "vivado"))) {
-        throw "Vivado project already exists; choose a new IMU_BUILD_DIR"
+    if ($Mode -ne "software" -and (Test-Path -LiteralPath (Join-Path $root "Vivado\Vivado.xpr"))) {
+        throw "Close Vivado and move the existing Vivado/ folder to a backup before rebuilding."
     }
     if ($Mode -notin @("vivado", "hardware") -and (Test-Path -LiteralPath (Join-Path $buildDir "vitis"))) {
         throw "Vitis workspace already exists; choose a new IMU_BUILD_DIR"
@@ -155,13 +156,28 @@ try {
     Push-Location $buildDir
     try {
         if ($Mode -ne "software") {
+            $hls = $env:VITIS_RUN
+            if (-not $hls) {
+                foreach ($name in @("vitis-run.bat", "vitis-run.exe", "vitis-run")) {
+                    $candidate = Join-Path (Split-Path $vitis) $name
+                    if (Test-Path -LiteralPath $candidate -PathType Leaf) { $hls = $candidate; break }
+                }
+            }
+            if (-not $hls) { throw "Set VITIS_RUN to the matching vitis-run executable." }
+            foreach ($core in @("imu_compensate", "FIR_lowpass", "IIR_lowpass")) {
+                $env:IMU_HLS_CORE = $core
+                Invoke-LoggedCommand -Executable $hls -Arguments @(
+                    "--mode", "hls", "--tcl", (Join-Path $root "scripts\setup_hls.tcl")
+                ) -LogPath "$core.log"
+                if (-not (Test-Path (Join-Path $buildDir "ip\$core\component.xml"))) { throw "Missing HLS IP: $core" }
+            }
             $build = if ($Mode -in @("all", "hardware")) { "1" } else { "0" }
             $tcl = Join-Path $root "scripts\setup_vivado.tcl"
             Invoke-LoggedCommand -Executable $vivado -Arguments @(
                 "-mode", "batch", "-source", $tcl, "-tclargs", $buildDir, $build
             ) -LogPath "vivado_setup.log"
-            if (-not (Test-Path "vivado\IMU.xpr" -PathType Leaf) -or
-                -not (Test-Path "vivado\IMU.srcs\sources_1\bd\IMU_data_transmitter\IMU_data_transmitter.bd" -PathType Leaf)) {
+            if (-not (Test-Path (Join-Path $root "Vivado\Vivado.xpr") -PathType Leaf) -or
+                -not (Test-Path (Join-Path $root "Vivado\Vivado.srcs\sources_1\bd\IMU_data_transmitter\IMU_data_transmitter.bd") -PathType Leaf)) {
                 throw "Missing Vivado project or top-level block design"
             }
             if ($build -eq "1" -and -not (Test-Path "IMU_data_transmitter_wrapper.xsa" -PathType Leaf)) {
@@ -171,19 +187,10 @@ try {
 
         if ($Mode -notin @("vivado", "hardware")) {
             $generated = Join-Path $buildDir "IMU_data_transmitter_wrapper.xsa"
-            $bundled = Join-Path $root "VivadoFiles\IMU_data_transmitter_wrapper.xsa"
             if ($Mode -eq "all") {
                 $env:IMU_XSA = $generated
-            } elseif ($Mode -eq "quick") {
-                $env:IMU_XSA = $bundled
             } elseif ($Mode -eq "software") {
                 if (-not $env:IMU_XSA) { $env:IMU_XSA = $generated }
-                if ($env:IMU_XSA -eq $generated -and -not (Test-Path -LiteralPath $generated -PathType Leaf)) {
-                    if ($vivadoRelease -eq "2026.1") {
-                        throw "No locally generated XSA. Run .\setup.ps1 all first, or provide IMU_XSA."
-                    }
-                    $env:IMU_XSA = $bundled
-                }
             }
             if (-not (Test-Path -LiteralPath $env:IMU_XSA -PathType Leaf)) {
                 throw "XSA not found: $env:IMU_XSA"

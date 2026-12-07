@@ -122,7 +122,7 @@ set(fig,'Visible','on');
                 fs=e.fs;
                 if ~isfinite(fs),fs=hostRateLocal(t);end
                 assert(fs>740 && fs<825,'Recording is not at the supported ~783 Hz acquisition rate.');
-                init=cal.pilotInit_s;if e.dataset~=1,init=cal.continuousInit_s;end
+                init=cal.pilotInit_s;if e.dataset~=1 || e.first>1,init=cal.continuousInit_s;end
                 [X,gate,rest,n0]=compensateLocal(raw,fs,cal,9.80665,init);
                 X=X(n0+1:end,:);
                 % Filter the whole available record, before extracting a gesture.
@@ -132,7 +132,7 @@ set(fig,'Visible','on');
             end
             lo=max(1,e.first-cache.n0);
             hi=min(size(cache.X,1),e.last-cache.n0);
-            if e.dataset==2 && e.cls~="idle",hi=min(size(cache.X,1),hi+round(.35*cache.fs));end
+            if (e.dataset==2 || e.first>1) && e.cls~="idle",hi=min(size(cache.X,1),hi+round(.35*cache.fs));end
             if ~isfinite(hi),hi=size(cache.X,1);end
             assert(hi>lo+2,'Not enough usable samples in this window.');
             ix=lo:hi;dx=lo:D:hi;fs=cache.fs;
@@ -211,8 +211,22 @@ for cls=classes
             if any(raw(:)<-32768 | raw(:)>32767 | raw(:)~=round(raw(:))),continue;end
             if mean(abs(raw(:))>=32700)>.001,reasons(end+1)="near saturation >0.1%";end
             if mean(all(diff(raw,1,1)==0,2))>.10,reasons(end+1)="excessive repeated samples";end
-            if t(end)-t(1)<2.5 || t(end)-t(1)>3.2,reasons(end+1)="unexpected duration";end
-            E(end+1)=entryLocal(1,cls,string(files(k).name),p,fs,1,size(raw,1),~isempty(reasons),strjoin(reasons,", ")); %#ok<AGROW>
+            first=1; last=size(raw,1); label=string(files(k).name);
+            meta=replace(string(p),".csv",".json");
+            if isfile(meta)
+                m=jsondecode(fileread(meta));
+                ph=m.phases(strcmp({m.phases.label},'gesture'));
+                assert(numel(ph)==1,'Expected one gesture phase.');
+                first=double(ph.first_row)+1; last=double(ph.end_row_exclusive);
+                assert(first>=1 && last<=size(raw,1) && first<last,'Invalid gesture indices.');
+                fs=double(m.sample_rate_hz);
+                if isfield(m,'source') && strcmp(m.source,'reconstructed_legacy')
+                    label=label+" | synthetic context";
+                end
+            end
+            duration=(last-first)/fs;
+            if duration<2.5 || duration>3.2,reasons(end+1)="unexpected duration";end
+            E(end+1)=entryLocal(1,cls,label,p,fs,first,last,~isempty(reasons),strjoin(reasons,", ")); %#ok<AGROW>
         catch ME
             warning('Skipping %s: %s',files(k).name,ME.message);
         end

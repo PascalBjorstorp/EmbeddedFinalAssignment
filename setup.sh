@@ -8,17 +8,17 @@ case "$mode" in
     -h|--help)
         echo "Usage: ./setup.sh [all|quick|vivado|hardware|software|check]"
         echo "  all       Rebuild FPGA hardware and Vitis application (default)"
-        echo "  quick     Recreate Vivado project and build software using checked-in XSA"
+        echo "  quick     Alias for all (build matching hardware and software)"
         echo "  vivado    Recreate Vivado project only"
         echo "  hardware  Recreate Vivado project, build bitstream and export XSA"
-        echo "  software  Build platform/application from generated or checked-in XSA"
+        echo "  software  Build platform/application from generated or explicitly selected XSA"
         echo "  check     Detect installed tools without building anything"
         echo "Set IMU_BUILD_DIR for a separate output directory (default: .build)."
         exit 0 ;;
     *) echo "Unknown mode: $mode" >&2; exit 2 ;;
 esac
 export IMU_BUILD_DIR="$(realpath -m "${IMU_BUILD_DIR:-$root/.build}")"
-export IMU_JOBS="${IMU_JOBS:-8}"
+export IMU_JOBS="${IMU_JOBS:-2}"
 if [[ -n "${IMU_XSA:-}" ]]; then export IMU_XSA="$(realpath -m "$IMU_XSA")"; fi
 # Detect a matching installation, including the two common AMD directory layouts.
 # Prefer explicit paths, then PATH, then standard and home installation folders.
@@ -63,9 +63,10 @@ if [[ "$vivado_release" == 2026.1 ]]; then
     if [[ "$mode" == quick ]]; then mode=all; fi
 fi
 if [[ "$mode" == check ]]; then exit 0; fi
+if [[ "$mode" == quick ]]; then mode=all; fi
 if [[ "$mode" != software ]]; then
     command -v "$vivado" >/dev/null || { echo "Vivado 2025.2 is not on PATH" >&2; exit 1; }
-    [[ ! -e "$IMU_BUILD_DIR/vivado" ]] || { echo "Vivado project already exists; choose a new IMU_BUILD_DIR" >&2; exit 1; }
+    [[ ! -e "$root/Vivado/Vivado.xpr" ]] || { echo "Close Vivado and move the existing Vivado/ folder to a backup before rebuilding." >&2; exit 1; }
 fi
 if [[ "$mode" != vivado && "$mode" != hardware ]]; then
     command -v "$vitis" >/dev/null || { echo "Vitis 2025.2 is not on PATH" >&2; exit 1; }
@@ -74,11 +75,17 @@ fi
 mkdir -p "$IMU_BUILD_DIR"
 cd "$IMU_BUILD_DIR"
 if [[ "$mode" != software ]]; then
+    hls="${VITIS_RUN:-$(dirname "$vitis")/vitis-run}"
+    [[ -x "$hls" ]] || { echo "Set VITIS_RUN to the matching vitis-run executable." >&2; exit 1; }
+    for core in imu_compensate FIR_lowpass IIR_lowpass; do
+        IMU_HLS_CORE="$core" "$hls" --mode hls --tcl "$root/scripts/setup_hls.tcl" 2>&1 | tee "$core.log"
+        [[ -s "$IMU_BUILD_DIR/ip/$core/component.xml" ]] || exit 1
+    done
     build=0
     [[ "$mode" == all || "$mode" == hardware ]] && build=1
     "$vivado" -mode batch -source "$root/scripts/setup_vivado.tcl" \
         -tclargs "$IMU_BUILD_DIR" "$build" 2>&1 | tee vivado_setup.log
-    [[ -f vivado/IMU.xpr && -f vivado/IMU.srcs/sources_1/bd/IMU_data_transmitter/IMU_data_transmitter.bd ]] || {
+    [[ -f "$root/Vivado/Vivado.xpr" && -f "$root/Vivado/Vivado.srcs/sources_1/bd/IMU_data_transmitter/IMU_data_transmitter.bd" ]] || {
         echo "Missing Vivado project or top-level block design" >&2; exit 1;
     }
     if [[ "$build" == 1 ]]; then
@@ -87,19 +94,9 @@ if [[ "$mode" != software ]]; then
 fi
 if [[ "$mode" != vivado && "$mode" != hardware ]]; then
     generated="$IMU_BUILD_DIR/IMU_data_transmitter_wrapper.xsa"
-    bundled="$root/VivadoFiles/IMU_data_transmitter_wrapper.xsa"
     case "$mode" in
         all) export IMU_XSA="$generated" ;;
-        quick) export IMU_XSA="$bundled" ;;
-        software)
-            export IMU_XSA="${IMU_XSA:-$generated}"
-            if [[ "$IMU_XSA" == "$generated" && ! -f "$generated" ]]; then
-                if [[ "$vivado_release" == 2026.1 ]]; then
-                    echo "No locally generated XSA. Run ./setup.sh all first, or provide IMU_XSA." >&2
-                    exit 1
-                fi
-                export IMU_XSA="$bundled"
-            fi ;;
+        software) export IMU_XSA="${IMU_XSA:-$generated}" ;;
     esac
     [[ -f "$IMU_XSA" ]] || { echo "XSA not found: $IMU_XSA" >&2; exit 1; }
     echo "Vitis hardware input: $IMU_XSA"

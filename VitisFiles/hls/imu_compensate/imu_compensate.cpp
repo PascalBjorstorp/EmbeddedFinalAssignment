@@ -51,6 +51,7 @@ struct Entry {
 // v / |v| for a vector already close to unit length (Q.23): one Newton step of 1/sqrt,
 // v * (1 - (|v|^2 - 1) / 2). No square root, no divider; the error after the step is 1.5 (|v| - 1)^2.
 static void unit(ap_int<25> v[3]) {
+#pragma HLS INLINE off                                // one instance serves both calls
     ap_uint<36> n2 = 0;                                 // |v|^2 from the top 18 bit of each component, Q.32
     AXES(i) {
         ap_int<18> t = v[i] >> 7;
@@ -69,11 +70,14 @@ void imu_compensate(ap_uint<96> data_in, ap_uint<96> &data_out, ap_uint<2> &stat
 #pragma HLS INTERFACE mode=ap_vld port=data_in
 #pragma HLS INTERFACE mode=ap_vld port=data_out
 #pragma HLS INTERFACE mode=ap_vld port=status
+// Share multiplier hardware across sequential processing stages.
+#pragma HLS ALLOCATION operation instances=mul limit=1
 
     // state (reset by ap_rst)
     static ap_uint<10> index = 0;                       // samples seen, saturates at INIT_SAMPLES
     static Entry ring[WINDOW];                          // the last WINDOW samples
 #pragma HLS AGGREGATE variable=ring
+#pragma HLS RESET variable=ring off        // only read once every entry has been rewritten: no reset needed
     static ap_uint<8> ring_pos = 0;
     static ap_int<21> sum_a[3];                         // window sums
     static ap_uint<34> sum_aa;
@@ -144,12 +148,11 @@ void imu_compensate(ap_uint<96> data_in, ap_uint<96> &data_out, ap_uint<2> &stat
     const bool gate = stationary[0], strict = stationary[1];
 
     // 3. gyro minus bias, and the mean of this and the previous sample, in 1/16 counts
-    ap_int<20> bias4[3];
     ap_int<21> d4[3], m4[3];
     AXES(i) {
-        bias4[i] = bias[i] >> 12;
-        d4[i] = (ap_int<21>(gyro[i]) << 4) - bias4[i];
-        m4[i] = (ap_int<21>(gyro[i] + prev_gyro[i]) << 3) - bias4[i];
+        const ap_int<20> bias4 = bias[i] >> 12;
+        d4[i] = (ap_int<21>(gyro[i]) << 4) - bias4;
+        m4[i] = (ap_int<21>(gyro[i] + prev_gyro[i]) << 3) - bias4;
     }
     if (index >= INIT_SAMPLES && strict) {              // slow bias tracking
         AXES(i) bias[i] += (d4[i] * BIAS_GAIN + 131072) >> 18;
@@ -157,12 +160,12 @@ void imu_compensate(ap_uint<96> data_in, ap_uint<96> &data_out, ap_uint<2> &stat
 
     // 4. gravity: the direction of the mean of the first INIT_SAMPLES samples, then g' = g - omega x g
     //    plus a pull towards the measured direction while stationary
+    ap_int<25> v[3];
     if (index < INIT_SAMPLES) {
         AXES(i) init_a[i] += now.a[i];
-    }
-    ap_int<25> v[3];
-    if (index == INIT_SAMPLES - 1) {
-        AXES(i) v[i] = (init_a[i] * INIT_UNIT + 4096) >> 13;
+        if (index == INIT_SAMPLES - 1) {
+            AXES(i) v[i] = (init_a[i] * INIT_UNIT + 4096) >> 13;
+        }
     } else {
         ap_int<18> omega[3];                            // [rad], Q.24
         ap_int<25> measured[3];
