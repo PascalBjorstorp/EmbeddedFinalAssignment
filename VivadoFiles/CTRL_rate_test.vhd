@@ -52,6 +52,24 @@ architecture rtl of CTRL_rate_test is
         (833, x"70", MODE_HP)
     );
 
+    type register_table is array (0 to 5) of std_logic_vector(15 downto 0);
+    function registers_for(preset : preset_type) return register_table is
+        variable registers : register_table := (
+            x"0F6C", -- WHO_AM_I, read only.
+            x"1244", -- BDU and address auto-increment.
+            x"1500", -- Accelerometer high-performance setting.
+            x"1600", -- Gyroscope high-performance setting.
+            x"10" & preset.odr_byte,
+            x"11" & preset.odr_byte
+        );
+    begin
+        if preset.mode /= MODE_HP then
+            registers(2) := x"1510";
+            registers(3) := x"1680";
+        end if;
+        return registers;
+    end function;
+
     constant HALF_CYCLES     : positive := (CLOCK_HZ + 2 * SPI_HZ - 1) / (2 * SPI_HZ);
     constant CYCLES_PER_MS   : positive := CLOCK_HZ / 1_000;
     constant DEBOUNCE_CYCLES : positive := CYCLES_PER_MS * DEBOUNCE_MS;
@@ -60,12 +78,14 @@ architecture rtl of CTRL_rate_test is
     constant BURST_BITS      : positive := 104;
 
     subtype preset_index_type is natural range PRESETS'low to PRESETS'high;
-    type state_type is (BOOT_WAIT, CONFIG_WRITE, CONFIG_WAIT, SETTLE_WAIT,
+    type state_type is (BOOT_WAIT, CONFIG_WRITE, CONFIG_WAIT, VERIFY_READ, VERIFY_WAIT,
+                        CONFIG_ERROR, SETTLE_WAIT,
                         STATUS_READ, STATUS_WAIT, SAMPLE_READ, SAMPLE_WAIT);
 
     signal state : state_type;
     signal requested_preset, target_preset, applied_preset : preset_index_type;
-    signal config_index : natural range 0 to 4;
+    signal target_registers : register_table;
+    signal config_index : natural range register_table'low to register_table'high;
     signal boot_count : natural range 0 to BOOT_CYCLES - 1;
     signal settle_count : natural range 0 to SETTLE_CYCLES - 1;
     signal busy, discard_sample : std_logic;
@@ -90,7 +110,9 @@ begin
     active_mode <= PRESETS(applied_preset).mode;
     active_preset <= std_logic_vector(to_unsigned(applied_preset, 3));
     config_busy <= busy;
-    led <= "0000" & busy & std_logic_vector(to_unsigned(applied_preset, 3));
+    led <= x"0F" when state = CONFIG_ERROR else
+        "0000" & busy & std_logic_vector(to_unsigned(applied_preset, 3));
+    target_registers <= registers_for(PRESETS(target_preset));
     CS <= not spi_active;
     SCLK <= spi_clock;
 
@@ -141,7 +163,7 @@ begin
                 state <= BOOT_WAIT;
                 boot_count <= 0;
                 settle_count <= 0;
-                config_index <= 0;
+                config_index <= 1;
                 target_preset <= PRESETS'low;
                 applied_preset <= PRESETS'low;
                 busy <= '1';
@@ -162,38 +184,44 @@ begin
                         end if;
 
                     when CONFIG_WRITE =>
-                        case config_index is
-                            when 0 => spi_command <= x"1244"; -- BDU and register auto-increment
-                            when 1 =>
-                                if PRESETS(target_preset).mode = MODE_HP then
-                                    spi_command <= x"1500";
-                                else
-                                    spi_command <= x"1510";
-                                end if;
-                            when 2 =>
-                                if PRESETS(target_preset).mode = MODE_HP then
-                                    spi_command <= x"1600";
-                                else
-                                    spi_command <= x"1680";
-                                end if;
-                            when 3 => spi_command <= x"10" & PRESETS(target_preset).odr_byte;
-                            when 4 => spi_command <= x"11" & PRESETS(target_preset).odr_byte;
-                        end case;
+                        spi_command <= target_registers(config_index);
                         spi_length <= 16;
                         spi_start <= '1';
                         state <= CONFIG_WAIT;
 
                     when CONFIG_WAIT =>
                         if spi_done = '1' then
-                            if config_index = 4 then
+                            if config_index = target_registers'high then
                                 config_index <= 0;
-                                settle_count <= 0;
-                                state <= SETTLE_WAIT;
+                                state <= VERIFY_READ;
                             else
                                 config_index <= config_index + 1;
                                 state <= CONFIG_WRITE;
                             end if;
                         end if;
+
+                    when VERIFY_READ =>
+                        spi_command <= '1' & target_registers(config_index)(14 downto 8) & x"00";
+                        spi_length <= 16;
+                        spi_start <= '1';
+                        state <= VERIFY_WAIT;
+
+                    when VERIFY_WAIT =>
+                        if spi_done = '1' then
+                            if spi_receive(7 downto 0) /= target_registers(config_index)(7 downto 0) then
+                                state <= CONFIG_ERROR;
+                            elsif config_index = target_registers'high then
+                                config_index <= 1;
+                                settle_count <= 0;
+                                state <= SETTLE_WAIT;
+                            else
+                                config_index <= config_index + 1;
+                                state <= VERIFY_READ;
+                            end if;
+                        end if;
+
+                    when CONFIG_ERROR =>
+                        null; -- BTN0 reset retries configuration.
 
                     when SETTLE_WAIT =>
                         if settle_count = SETTLE_CYCLES - 1 then

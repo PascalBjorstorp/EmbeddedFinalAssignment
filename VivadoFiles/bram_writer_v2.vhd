@@ -48,63 +48,62 @@ architecture rtl of bram_writer_v2 is
 begin
     assert CLOCK_HZ mod 1_000_000 = 0 report "CLOCK_HZ must be an integer number of MHz" severity failure;
 
-    process (clk)
+    process (clk, rst)
     begin
-        if rising_edge(clk) then
-            if rst = '1' then
-                state <= RESET_HEADER;
-                previous_valid <= '0';
-                header_index <= 1;
-                word_index <= 0;
-                slot_address <= FIRST_ADDRESS;
-                commit_count <= (others => '0');
+        if rst = '1' then
+            state <= RESET_HEADER;
+            words <= (others => (others => '0'));
+            previous_valid <= '0';
+            header_index <= 1;
+            word_index <= 0;
+            slot_address <= FIRST_ADDRESS;
+            commit_count <= (others => '0');
+            tick_count <= 0;
+            timestamp_us <= (others => '0');
+        elsif rising_edge(clk) then
+            previous_valid <= sample_valid;
+            if tick_count = CYCLES_PER_US - 1 then
                 tick_count <= 0;
-                timestamp_us <= (others => '0');
+                timestamp_us <= timestamp_us + 1;
             else
-                previous_valid <= sample_valid;
-                if tick_count = CYCLES_PER_US - 1 then
-                    tick_count <= 0;
-                    timestamp_us <= timestamp_us + 1;
-                else
-                    tick_count <= tick_count + 1;
-                end if;
-
-                case state is
-                    when RESET_HEADER =>
-                        state <= HEADER;
-                    when HEADER =>
-                        if header_index = 3 then
-                            state <= IDLE;
-                        else
-                            header_index <= header_index + 1;
-                        end if;
-                    when IDLE =>
-                        if sample_valid = '1' and previous_valid = '0' then
-                            words(0) <= sample_data(31 downto 0);   -- GY | GX
-                            words(1) <= sample_data(63 downto 32);  -- AX | GZ
-                            words(2) <= sample_data(95 downto 64);  -- AZ | AY
-                            words(3) <= sample_index;
-                            words(4) <= "00000000000" & sample_preset & sample_mode & sample_odr_hz;
-                            words(5) <= std_logic_vector(timestamp_us);
-                            word_index <= 0;
-                            state <= WRITE_SAMPLE;
-                        end if;
-                    when WRITE_SAMPLE =>
-                        if word_index = WORDS_PER_SAMPLE - 1 then
-                            state <= COMMIT;
-                        else
-                            word_index <= word_index + 1;
-                        end if;
-                    when COMMIT =>
-                        commit_count <= commit_count + 1;
-                        if slot_address = LAST_ADDRESS then
-                            slot_address <= FIRST_ADDRESS;
-                        else
-                            slot_address <= slot_address + BYTES_PER_SAMPLE;
-                        end if;
-                        state <= IDLE;
-                end case;
+                tick_count <= tick_count + 1;
             end if;
+
+            case state is
+                when RESET_HEADER =>
+                    state <= HEADER;
+                when HEADER =>
+                    if header_index = 3 then
+                        state <= IDLE;
+                    else
+                        header_index <= header_index + 1;
+                    end if;
+                when IDLE =>
+                    if sample_valid = '1' and previous_valid = '0' then
+                        words(0) <= sample_data(31 downto 0);   -- GY | GX
+                        words(1) <= sample_data(63 downto 32);  -- AX | GZ
+                        words(2) <= sample_data(95 downto 64);  -- AZ | AY
+                        words(3) <= sample_index;
+                        words(4) <= "00000000000" & sample_preset & sample_mode & sample_odr_hz;
+                        words(5) <= std_logic_vector(timestamp_us);
+                        word_index <= 0;
+                        state <= WRITE_SAMPLE;
+                    end if;
+                when WRITE_SAMPLE =>
+                    if word_index = WORDS_PER_SAMPLE - 1 then
+                        state <= COMMIT;
+                    else
+                        word_index <= word_index + 1;
+                    end if;
+                when COMMIT =>
+                    commit_count <= commit_count + 1;
+                    if slot_address = LAST_ADDRESS then
+                        slot_address <= FIRST_ADDRESS;
+                    else
+                        slot_address <= slot_address + BYTES_PER_SAMPLE;
+                    end if;
+                    state <= IDLE;
+            end case;
         end if;
     end process;
 
