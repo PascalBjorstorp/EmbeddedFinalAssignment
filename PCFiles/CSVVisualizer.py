@@ -36,10 +36,11 @@ def read_capture(path):
         reader = csv.DictReader(stream)
         if not set(CSV_COLUMNS).issubset(reader.fieldnames or ()):
             raise ValueError("Missing IMU CSV columns.")
+        time_column = "sample_time_s" if "sample_time_s" in reader.fieldnames else "time_s"
 
         for row in reader:
             try:
-                timestamp = float(row["time_s"])
+                timestamp = float(row[time_column])
                 values = [int(row[name]) for name in CSV_COLUMNS[1:]]
             except (TypeError, ValueError) as exc:
                 raise ValueError(f"Invalid IMU sample on line {reader.line_num}.") from exc
@@ -131,7 +132,7 @@ class CaptureViewer:
         Label(time_controls, text="X-axis", bg=PAGE, fg=MUTED,
               font=(FONT, 9)).pack(side="left", padx=(0, 8))
         self.axis_buttons = {}
-        for show_time, name in ((False, "Sample order"), (True, "Receive time")):
+        for show_time, name in ((False, "Sample order"), (True, "Recorded time")):
             button = self._button(time_controls, name,
                                   lambda selected=show_time: self._select_time_axis(selected))
             button.pack(side="left", padx=(0, 2))
@@ -329,7 +330,7 @@ class CaptureViewer:
         if self.show_time:
             x = times
             self.acc_ax.set_xlim(min(0, min(times)), max(CAPTURE_SECONDS, max(times)))
-            self.acc_ax.set_xlabel("Receive time (s)", color=MUTED)
+            self.acc_ax.set_xlabel("Recorded time (s)", color=MUTED)
         else:
             x = range(1, len(times) + 1)
             self.acc_ax.set_xlim(0, len(times) + 1)

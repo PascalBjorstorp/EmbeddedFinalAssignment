@@ -4,10 +4,12 @@ VitisFiles/.rigel_lopper*
 
 VitisFiles/application/_ide
 VitisFiles/application/DataTransmitter
+VitisFiles/application/DataTransmitterFreqTest
 
 VitisFiles/platform/_ide
 VitisFiles/platform/.rigel_lopper
 VitisFiles/platform/DataFetcher
+VitisFiles/platform/DataFetcherFreqTest*
 
 Vivado
 
