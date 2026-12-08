@@ -168,7 +168,7 @@ def run_search(args):
     kind = config["kind"]
     if kind not in {"broad", "targeted", *FIXED}:
         raise ValueError(f"Unknown search kind {kind!r}.")
-    dataset = Dataset(args.dataset, args.splits)
+    dataset = Dataset(args.dataset or Path(config.get("dataset", DEFAULT_DATASET)), args.splits)
     runtime = {**RUNTIME, **config.get("training", {})}
     if args.epochs is not None:
         runtime["epochs"] = args.epochs
@@ -332,7 +332,7 @@ def execute(args, config, kind, runtime, anchors, output, dataset):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, required=True)
-    parser.add_argument("--dataset", type=Path, default=DEFAULT_DATASET)
+    parser.add_argument("--dataset", type=Path, help="Override the dataset configured in the YAML (default: original mixed export)")
     parser.add_argument("--splits", type=Path, help="Override the export's recording assignments")
     parser.add_argument("--device", choices=("auto", "cuda", "cpu"), default="auto")
     parser.add_argument("--results", type=Path, help="Override the experiment directory")

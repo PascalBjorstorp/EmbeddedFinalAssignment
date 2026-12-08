@@ -88,6 +88,39 @@ class Dataset:
                 raise ValueError(f"Manifest metadata differs for {record_id}.")
         self.recording_ids = ids
         self.training_only = training_only
+        self.categories = np.array([lookup[r].get("category", "O") for r in ids])
+        self.mixture = config.get("training_mixture")
+        if not np.isin(self.categories, ("O", "A", "S")).all():
+            raise ValueError("Invalid O/A/S category.")
+        if np.any((self.categories != "O") & (self.splits != "train")):
+            raise ValueError("Generated recordings are training-only.")
+        if self.mixture is not None:
+            if "category" not in manifest[0]:
+                raise ValueError("Mixture requires explicit source categories.")
+            if split_path is not None:
+                raise ValueError("Mixture split is fixed by original-parent lineage; do not override it.")
+            counts = {c: int(np.sum((self.splits=="train")&(self.categories==c))) for c in ("O","A","S")}
+            if counts != self.mixture["counts"]:
+                raise ValueError("Training mixture source counts differ from the manifest.")
+            fractions = self.mixture["fractions"]
+            if set(fractions) != set(counts) or not np.isfinite(list(fractions.values())).all() or any(v<0 for v in fractions.values()) or not np.isclose(sum(fractions.values()),1):
+                raise ValueError("Invalid training source fractions.")
+            if any(fractions[c]>0 and counts[c]==0 for c in counts) or int(self.mixture["steps_per_epoch"])<1:
+                raise ValueError("Empty active training pool or invalid epoch length.")
+            lineage_path = folder / "lineage.csv"
+            with lineage_path.open(newline="") as stream:
+                lineage = list(csv.DictReader(stream))
+            generated = {str(r):str(c) for r,c in zip(ids,self.categories) if c!="O"}
+            parents = set(ids[(self.splits=="train")&(self.categories=="O")&~training_only])
+            # All A parents must remain in the clean training partition.
+            if len(lineage)!=len(generated) or set(row["id"] for row in lineage)!=set(generated):
+                raise ValueError("Generated lineage does not match the mixture.")
+            for row in lineage:
+                cat=generated[row["id"]]
+                if row["category"]!=cat or (cat=="A" and row["parent"] not in parents) or (cat=="S" and (row["parent"] or row["source_kind"]!="independent_synthetic")):
+                    raise ValueError("Invalid generated source lineage.")
+            self.export_fingerprints["lineage.csv"]=fingerprint(lineage_path)
+            self.fingerprints["lineage.csv"]=self.export_fingerprints["lineage.csv"]
         split_policy = config["split_policy"]
         if split_path is not None:
             split_path = Path(split_path)
@@ -108,6 +141,10 @@ class Dataset:
             if set(self.labels[self.splits == split]) != set(range(len(self.classes))):
                 raise ValueError(f"{split} must contain each of the exported classes.")
         self.rate = float(np.median(rates[self.splits == ("test" if final_only else "train")]))
+        if self.mixture is not None:
+            self.rate = float(self.mixture["original_nn_rate_hz"])
+            if not np.isfinite(self.rate) or self.rate<=0:
+                raise ValueError("Invalid original reference NN sample rate.")
         split_sessions = {split: set(sessions[self.splits == split]) for split in active}
         self.audit = {
             "recordings": size, "window_samples": self.window_size, "decimation": self.decimation,
@@ -119,6 +156,9 @@ class Dataset:
             "session_overlap": {f"{a}/{b}": len(split_sessions[a] & split_sessions[b])
                                 for i, a in enumerate(active) for b in active[i+1:]},
             "training_only_records": int(training_only.sum()),
+            "source_counts": {split: {c: int(np.sum((self.splits==split)&(self.categories==c)))
+                                       for c in ("O","A","S")} for split in active},
+            "training_mixture": self.mixture,
             "training_examples_by_mode": dict.fromkeys(MODES, int(np.count_nonzero(self.splits == "train"))),
             "training_median_nn_hz": self.rate,
             "normalization": self.normalization["normalization"],

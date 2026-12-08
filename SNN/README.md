@@ -51,6 +51,23 @@ python SNN/evaluate.py --checkpoint SNN/results/targeted-mixed/trials/conv-0000/
 
 Use the checkpoint ID from the selected experiment. The future export must mark test recordings in its metadata and match the training channel order, calibration, filters, windowing and normalization. Evaluation rejects recording IDs already used for the experiment. `--split validation` can verify checkpoint reproduction during development. `--export-weights model.npz` also writes floating-point weights and biases, realized beta and threshold values, update times and JSON metadata for later hardware work.
 
+
+## O/A/S training mixture
+
+Prepare the datasets using [the training workflow](../PCFiles/TRAINING.md).
+Then run from the repository root:
+
+```bash
+python SNN/search.py --config SNN/configs/mixture_search.yaml --device cuda
+```
+
+The loader validates source lineage and uses explicit O/A/S sampling quotas
+(6/96/26 out of 128, 48 updates per epoch), independently of pool size.
+Validation is original-only. Other search configurations are unchanged;
+use `--dataset .build/trainingData_OAS/dataset.npz` to opt in. Do not override
+the mixture split. The mixture was selected using a CNN benchmark; it is
+not an independently established SNN optimum.
+
 ## Encoding and neurons
 
 For each normalized value, use two accumulators with rates `clamp(x/c, 0, 1)` and `clamp(-x/c, 0, 1)`. The model's 12 binary inputs are ordered AX+, AX−, AY+, AY− and so on. Preprocessing mode is used only to group examples and report validation metrics. Each accumulator starts at zero at the beginning of a window. An IMU sample is held across its associated simulation steps. The encoder divides integer Q12 prefix sums by `4096 × c` and takes consecutive differences. This exactly reproduces the threshold-and-subtract accumulator for the tested integer scales without accumulating floating-point drift. A bounded cache stores encoded train and validation tensors for identical settings. The saturation metric counts source values whose absolute normalized amplitude exceeds the selected scale.

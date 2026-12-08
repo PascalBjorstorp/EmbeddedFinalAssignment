@@ -1,0 +1,45 @@
+kind: broad
+results: SNN/results/broad-oas
+dataset: .build/trainingData_OAS/dataset.npz
+trials: 250
+sampler_seed: 42
+defaults: {mode: mixed, seed: 42}
+training: {epochs: 25, min_epochs: 4, patience: 6}
+pruning: {enabled: true, startup_trials: 5}
+baselines:
+  - {family: fc, widths: [8]}
+  - {family: fc, widths: [16]}
+  - {family: fc, widths: [32, 16]}
+  - {family: conv, widths: [8], kernel: 5, stride: 2}
+  - {family: conv, widths: [16], kernel: 7}
+  - {family: recurrent, widths: [8]}
+  - {family: recurrent, widths: [16]}
+space:
+  rate_scale: [1, 2, 3, 4, 6, 8]
+  steps_per_sample: [1, 2, 4, 8]
+  tau_ms: [20, 40, 80, 150, 300, 500, 1000]
+  threshold: [0.5, 1.0, 1.5, 2.0]
+  reset: [subtract, zero]
+  learnable_decay: [false, true]
+  learnable_threshold: [false, true]
+  readout: [spike_count, membrane_sum, membrane_mean, membrane_final, membrane_max, integrator]
+  learning_rate: [0.0001, 0.0003, 0.001, 0.003]
+  batch_size: [16, 32, 64, 128]
+  weight_decay: [0.0, 0.00001, 0.0001, 0.001]
+  dropout: [0.0, 0.1, 0.2, 0.3]
+  optimizer: [Adam, AdamW]
+  spike_regularization: [0.0, 0.00001, 0.0001, 0.001]
+architectures:
+  fc:
+    layers: [1, 2, 3, 4]
+    widths: [8, 16, 24, 32, 48, 64, 96, 128, 192, 256]
+  conv:
+    layers: [1, 2, 3, 4]
+    widths: [8, 16, 24, 32, 48, 64, 96, 128]
+    kernel: [3, 5, 7, 9, 15]
+    dilation: [1, 2, 4]
+    stride: [1, 2]
+    classifier_width: [0, 16, 32, 64, 128]
+  recurrent:
+    layers: [1, 2]
+    widths: [8, 16, 24, 32, 48, 64, 96, 128]
