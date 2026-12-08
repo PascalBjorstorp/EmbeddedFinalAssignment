@@ -33,27 +33,27 @@ def spatial_points(pos):
     p=(p-p.mean(1,keepdims=True))/np.maximum(length[:,None,None],.015)
     return p,length
 
-CNN_CHANNELS=tuple(f'chord_{direction}_{lag}' for lag in (1,2,3,4,6,8)
-                   for direction in ('forward','backward'))+('dot_1','dot_2','length_m','closure_squared')
+CNN_CHANNELS=('chord_1','chord_2','chord_4','chord_8','length_m','closure_squared')
+CNN_TRAJECTORY_INDICES=np.rint(np.linspace(0,146,37)).astype(int)
 
 def cnn_features(pos):
-    """Rotation-invariant 16-channel by 16-point spatial sequence.
+    """Six rotation-invariant channels at 16 equally spaced arc positions.
 
-    Chords are squared distances. Adjacent chord dot products need no
-    normalization; no angles, logarithms, covariance or pooled statistics.
-    Endpoint indices clamp rather than wrap. Every channel goes through the CNN.
+    Keep 37 positions from the 147-sample trajectory (including endpoints).
+    No smoothing, centering, angle normalization or logarithm. Chords are
+    squared distances normalized by max(path_length, 0.015 m)**2.
     """
-    p,length=spatial_points(pos)
+    p=pos[:,CNN_TRAJECTORY_INDICES]
+    arc=np.c_[np.zeros(len(p)),np.cumsum(np.linalg.norm(np.diff(p,axis=1),axis=2),axis=1)]
+    length=arc[:,-1]
+    p=np.stack([np.column_stack([np.interp(np.linspace(0,l,16),a,v) for v in z.T])
+                for a,z,l in zip(arc,p,length)])
+    scale=np.maximum(length,.015)**2
     i=np.arange(16)
     def chord(a,b):
-        return np.sum((p[:,a]-p[:,b])**2,axis=-1).astype(np.float32)
-    channels=[]
-    for k in (1,2,3,4,6,8):
-        channels.extend((chord(i,np.minimum(i+k,15)),chord(i,np.maximum(i-k,0))))
-    for k in (1,2):
-        lo=np.maximum(i-k,0);hi=np.minimum(i+k,15)
-        channels.append(.5*(chord(lo,hi)-chord(lo,i)-chord(i,hi)))
-    channels.extend((np.broadcast_to(length.astype(np.float32)[:,None],(len(p),16)),
+        return np.sum((p[:,a]-p[:,b])**2,axis=-1)/(scale[:,None] if np.ndim(a) else scale)
+    channels=[chord(i,np.minimum(i+k,15)) for k in (1,2,4,8)]
+    channels.extend((np.broadcast_to(length[:,None],(len(p),16)),
                      np.broadcast_to(chord(0,15)[:,None],(len(p),16))))
     return np.stack(channels,axis=1).astype(np.float32)
 

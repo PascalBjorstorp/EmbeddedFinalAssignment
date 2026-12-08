@@ -32,36 +32,54 @@ are unchanged. Reconstructed/flagged originals are excluded from training.
 Generated data are never used for validation. The novelty audit found zero
 exact duplicates or empirical near-copy threshold violations in the selected S.
 
-## Selected geometric CNN
+## Selected compact geometric CNN
 
 `models/geometry_classifier.npz` contains the selected floating-point
-spatial CNN (9,781 parameters), channel scaler and class ordering.
-Seed 123 achieved 897/897 original validation predictions, and the six-seed
-mean was 99.89% (6/5,382 errors). All 648 continuous detection tests passed
-on 36 calibration gestures across seeds and modes, with stride one and at
-least five consecutive correct predictions per event. The shortest correct
-run was 25 windows. The full metrics are in
-`models/geometry_classifier_metrics.json`. These are repeatedly used
-same-session validation recordings, not independent testing.
+spatial CNN (1,093 parameters, 6,096 conventional MACs per inference),
+channel scaler and class ordering. Seed 6 achieved 897/897 original
+validation predictions. It confirmed all 108 expected gestures
+(36 physical gestures × 3 filter modes), with exactly three target
+class entries per recording/mode and no confirmed wrong geometric
+classes. The minimum longest consecutive correct run was 34 predictions.
+The six common seeds improved from 99.59% to 99.68% isolated validation
+accuracy, from 646/648 to 648/648 detections at a 20-prediction
+confirmation threshold, and from 5 to 30 predictions in the shortest
+correct run. These are repeatedly used validation/calibration recordings,
+not an independent test.
 
-The model consumes 147-sample compensated Q6 windows (approximately 49 Hz).
-`geometryFeatures.py` reconstructs, smooths and resamples each trajectory
-at 16 equally spaced arc-length positions. Its `cnn_features` function
-returns 16 channels at each point: squared forward/backward chord distances
-for lags 1, 2, 3, 4, 6, 8; adjacent chord dot products at lags 1 and 2;
-absolute path length and squared closure distance. Endpoint indices are
-clamped. All input channels pass through three 1D convolutions (16 to 16,
-kernel 3, stride 1, padding 1) with ReLU. Average pooling (kernel and stride
-4) and global maximum pooling produce 80 values for a dense 80/64/32/5 head.
-The two hidden dense layers use ReLU; classify by argmax of the five logits.
+The input is a 147-sample compensated Q6 IMU window (approximately 49 Hz).
+`geometryFeatures.py` reconstructs each trajectory and selects 37 fixed
+time indices including endpoints. Resample those positions to 16 equally
+spaced arc-length points. The CNN channels are squared forward chord
+distances at lags 1, 2, 4 and 8, absolute path length in metres and
+squared closure distance. Squared distances are divided by
+max(path_length, 0.015 m)^2; endpoint indices clamp. No Gaussian smoothing,
+centering, logarithms, covariance or angle normalization are required.
 
-Standardize each channel using the checkpoint mean/std and clip to ±10.
+Standardize each channel using checkpoint mean/std and clip to ±10.
+Conv1d 6→8 and 8→8 both use kernel 3, stride 1, zero padding 1 and ReLU.
+Average pooling (kernel/stride 4) and global maximum pooling concatenate
+to 40 values, followed by dense 40→16 (ReLU) and 16→5 (logits).
 Weights follow PyTorch Conv1d (output, input, kernel) and Linear
-(output, input) conventions. Default training uses 2,400 optimizer updates
-and the O/A/S quotas above. The previous 25-feature MLP is a baseline,
-not the deployed CNN. `compactGeometryFeatures.cpp` describes that older
-baseline only; it is not the CNN feature kernel. Fixed-point validation
-and synthesis of the new CNN are still required.
+(output, input) conventions. Use argmax; a PC/static-region decision FSM
+can confirm a new class after 20 consecutive identical predictions.
+
+Default training uses 3,200 updates and source quotas 6 O / 96 A / 26 S
+per batch. After source sampling, half of examples are independently
+shifted by one of −16, −8, +8 or +16 Q6 samples, using zero-motion
+padding; reconstruct geometry after shifting. This is explicit training
+augmentation, not new independent S data. Validation windows remain
+unchanged. Seed 6 retrained to identical weights and scaler on the
+tested GPU/software environment.
+
+A 257-entry mantissa LUT for square root and reciprocal and a 257-entry
+quarter-wave sine/cosine LUT, with 24 fractional table bits and 16-bit
+interpolation fraction, preserved all selected validation classifications
+and confirmed outputs in the numerical replay (60,006 windows).
+Remaining arithmetic was floating point: this is not bit-accurate
+fixed-point verification. Full metrics are in
+`models/geometry_classifier_metrics.json`. FPGA synthesis and resource
+measurements are still required.
 
 For SNN work, install `SNN/requirements.txt` as well:
 
