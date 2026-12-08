@@ -9,7 +9,7 @@ Per raw sample (ax ay az gx gy gz, int16 counts):
   1. calibrate     accel counts -> bias/scale corrected counts
   2. window + gate exact sums over the trailing window; "stationary" test and dwell counters
   3. gyro bias     slow tracking of the gyro bias while strictly stationary
-  4. gravity       init from the first second, propagate with the gyro, pull towards the accel
+  4. gravity       gyro-align the startup average, propagate with the gyro, adaptive pull towards the accel
   5. output        linear acceleration [m/s^2] and bias-corrected rate [deg/s], int16, 1/64 per LSB
 
 Everything is derived from the MEASURED sample rate in calibration.json (about 783.6 Hz), never
@@ -96,13 +96,28 @@ def derive(cal):
         c["LIM"].append((math.floor(n * (wt / w4)**2), math.floor(n * n * (at / a8)**2),
                          math.ceil(((1 - mt) * n / a8)**2), math.floor(((1 + mt) * n / a8)**2)))
         fit(c["LIM"][-1][3], 36, False)           # |sum a| beyond 19 bit per axis is outside the band anyway
+    # Confidence ratios in Q15, using constant reciprocals and squared statistics.
+    n2 = (n / a8)**2
+    a2 = (1 / a8)**2
+    limits = [n*(16/w4)**2, n*n*(.10/a8)**2, .16*n2, .16*a2, (.10*2**16)**2]
+    shifts = [max(0, int(x).bit_length()-15) for x in limits]
+    c["CONF_LIMIT"] = [rnd(x) for x in limits]
+    c["CONF_SHIFT"] = shifts
+    c["CONF_SCALE"] = [rnd(2**30 * (1<<k)/x) for k,x in zip(shifts,limits)]
+    c["MEAN_N2"] = rnd(n2)
+    c["SAMPLE_N2"] = rnd(a2)
+    c["RECOVERY"] = rnd(2.5*fs)
+    c["QUIET_W"] = math.floor(n*(4/w4)**2)
+    c["QUIET_V"] = math.floor(n*n*(.025/a8)**2)
+    c["QUIET_LO"] = math.ceil((.98*n/a8)**2)
+    c["QUIET_HI"] = math.floor((1.02*n/a8)**2)
     return c
 
 
 # ----------------------------------------------------------------------------
 # The compensator, one raw sample at a time
 # ----------------------------------------------------------------------------
-STEPS = 1                # Newton steps on the measured gravity vector
+
 
 
 def unit(v):
@@ -114,10 +129,25 @@ def unit(v):
     return [fit(v[i] - ((dsp(v[i], e) + 2**19) >> 20), 25) for i in range(3)]
 
 
+def ratio_q15(value, limit, shift, scale):
+    if value >= limit:
+        return 32768
+    return min(32768, (dsp(value >> shift, scale) + 16384) >> 15)
+
+
+def confidence_factor(value, c, k, squared=False):
+    r = ratio_q15(value, c["CONF_LIMIT"][k], c["CONF_SHIFT"][k], c["CONF_SCALE"][k])
+    return 32768 - ((dsp(r, r) + 16384) >> 15 if squared else r)
+
+
+def q15mul(a, b):
+    return (dsp(a, b) + 16384) >> 15
+
+
 class Compensator:
     def __init__(self, c):
         self.c = c
-        self.idx = 0                              # samples seen (saturates at N0)
+        self.idx = 0                              # samples seen (saturates at RECOVERY)
         self.ring = [None] * c["L"]               # (coarse accel, |accel|^2, |gyro|^2) of the last L samples
         self.pos = 0
         self.prev = (0, 0, 0)                     # previous gyro sample
@@ -162,13 +192,31 @@ class Compensator:
             flags.append(self.dwell[k] >= c["D"][k])
         gate, strict = flags
 
-        # 3. gravity initialisation: direction of the mean of the first N0 samples
+        # 3. Rotate the accumulated acceleration into the current body frame during startup.
         if self.idx < c["N0"]:
-            self.init_a = [fit(self.init_a[i] + cc[i], 23) for i in range(3)]
+            if self.idx:
+                bias4 = [fit(self.bias[i] >> 12, 20) for i in range(3)]
+                m4 = [fit(((gyro[i] + self.prev[i]) << 3) - bias4[i], 21) for i in range(3)]
+                omega = [fit((dsp(m4[i], c["KW"]) + 2**17) >> 18, 18) for i in range(3)]
+                a = self.init_a
+                self.init_a = [fit(a[i] - ((dsp(omega[(i+1)%3], a[(i+2)%3]) -
+                                            dsp(omega[(i+2)%3], a[(i+1)%3]) + 2**23) >> 24), 24)
+                               for i in range(3)]
+            self.init_a = [fit(self.init_a[i] + cc[i], 24) for i in range(3)]
         v = None
         result = None
         if self.idx == c["N0"] - 1:
-            v = [fit((dsp(self.init_a[i], c["IS"]) + 2**12) >> 13, 25) for i in range(3)]
+            a = self.init_a[:]
+            peak = max(map(abs, a))
+            while peak > 2**20:
+                a = [x >> 1 for x in a]
+                peak >>= 1
+            while 0 < peak < 2**19:
+                a = [x << 1 for x in a]
+                peak <<= 1
+            v = [fit((dsp(x, c["IS"]) + 2**12) >> 13, 25) for x in a]
+            for _ in range(11):
+                v = unit(v)
         elif self.idx >= c["N0"]:
             # gyro minus bias, and the mean of this and the previous sample, in 1/16 counts
             bias4 = [fit(self.bias[i] >> 12, 20) for i in range(3)]
@@ -177,19 +225,29 @@ class Compensator:
             if strict:                            # slow bias tracking
                 self.bias = [fit(self.bias[i] + ((dsp(d4[i], c["BG"]) + 2**17) >> 18), 32) for i in range(3)]
 
-            # g' = g - omega x g + pull towards the measured gravity direction while stationary
-            omega = [fit((dsp(m4[i], c["KW"]) + 2**17) >> 18, 18) for i in range(3)]      # [rad], Q.24
+            omega = [fit((dsp(m4[i], c["KW"]) + 2**17) >> 18, 18) for i in range(3)]
             g = self.g
-            if gate:
-                measured = [fit((dsp(ug[i], c["UA"]) + 32) >> 6, 25) for i in range(3)]
-                for _ in range(STEPS):
-                    measured = unit(measured)
-            v = []
-            for i in range(3):
-                j, k = (i + 1) % 3, (i + 2) % 3
-                cross = fit(dsp(omega[j], g[k]) - dsp(omega[k], g[j]), 44)
-                pull = (dsp(fit((measured[i] - g[i]) >> 1, 25), c["PG"]) + 2**22) >> 23 if gate else 0
-                v.append(fit(g[i] - ((cross + 2**23) >> 24) + pull, 25))
+            v = [fit(g[i] - ((dsp(omega[(i+1)%3], g[(i+2)%3]) -
+                                dsp(omega[(i+2)%3], g[(i+1)%3]) + 2**23) >> 24), 25)
+                 for i in range(3)]
+            v = unit(v)
+            conf = 0
+            instant = abs(aa - c["SAMPLE_N2"])
+            if fits and instant < c["CONF_LIMIT"][3]:
+                conf = confidence_factor(self.sum_ww, c, 0)
+                conf = q15mul(conf, confidence_factor(max(0, variation), c, 1))
+                conf = q15mul(conf, confidence_factor(abs(norm2-c["MEAN_N2"]), c, 2, True))
+                conf = q15mul(conf, confidence_factor(instant, c, 3, True))
+                quiet = gate and self.sum_ww < c["QUIET_W"] and variation < c["QUIET_V"] and c["QUIET_LO"] < norm2 < c["QUIET_HI"]
+                if conf or quiet:
+                    measured = unit(unit([fit((dsp(ug[i], c["UA"]) + 32) >> 6, 25) for i in range(3)]))
+                    diff = [(measured[i]-v[i]) >> 7 for i in range(3)]
+                    innovation = sum(t*t for t in diff) if all(abs(t)<8192 for t in diff) else c["CONF_LIMIT"][4]
+                    conf = q15mul(conf, confidence_factor(innovation, c, 4))
+                    if quiet:
+                        conf = max(conf, 32768 if self.idx < c["RECOVERY"] else 1638)
+                    gain = q15mul(c["PG"], conf)
+                    v = [fit(v[i] + ((dsp((measured[i]-v[i]) >> 1, gain) + 2**22) >> 23), 25) for i in range(3)]
 
         if v:
             self.g = unit(v)
@@ -200,7 +258,7 @@ class Compensator:
             rate = [fit((dsp(d4[i], c["WD"]) + 2**20) >> 21, 16) for i in range(3)]
             result = (lin + rate, (int(gate), int(strict)))
 
-        self.idx = min(self.idx + 1, c["N0"])
+        self.idx = min(self.idx + 1, c["RECOVERY"])
         self.prev = tuple(gyro)
         return result
 
@@ -236,6 +294,13 @@ def emit_constants(path, c, calibration_name):
             + "// squared limits of [gate, bias tracking]: gyro energy, accel variation, |sum a|^2 low / high\n"
             + decl("LIMIT_GYRO", lim[0], False) + decl("LIMIT_VARIATION", lim[1])
             + decl("LIMIT_NORM_LO", lim[2], False) + decl("LIMIT_NORM_HI", lim[3], False)
+            + decl("CONF_LIMIT", c["CONF_LIMIT"], False)
+            + decl("CONF_SHIFT", c["CONF_SHIFT"], False)
+            + decl("CONF_SCALE", c["CONF_SCALE"], False)
+            + decl("MEAN_N2", c["MEAN_N2"], False) + decl("SAMPLE_N2", c["SAMPLE_N2"], False)
+            + decl("QUIET_W", c["QUIET_W"], False) + decl("QUIET_V", c["QUIET_V"], False)
+            + decl("QUIET_LO", c["QUIET_LO"], False) + decl("QUIET_HI", c["QUIET_HI"], False)
+            + f"constexpr int RECOVERY_SAMPLES = {c['RECOVERY']};\n"
             + "// ==== end generated ====\n")
     src = path.read_text()
     if not GENERATED.search(src):

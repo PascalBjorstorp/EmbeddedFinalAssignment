@@ -34,7 +34,7 @@ def counters(decoder):
     return tuple(getattr(decoder, k) for k in ("crc_errors", "missing", "duplicates", "resets", "discarded_bytes"))
 
 
-def quality(rows, rate, elapsed):
+def quality(rows, rate, elapsed, shape):
     x = np.asarray(rows, dtype=float)
     a = x[:784, :3] * 0.000122
     g = x[:784, 3:] * 0.00875
@@ -45,7 +45,7 @@ def quality(rows, rate, elapsed):
         return "Unexpected capture rate; check UART."
     if not .8 <= np.linalg.norm(a.mean(0)) <= 1.2:
         return "Initial acceleration is not near 1g. Check raw mode and sensor."
-    if variation > .05 or rotation > 8:
+    if shape != "idle" and (variation > .05 or rotation > 8):
         return "IMU moved during initialization. Hold still during WAIT."
     if clipping > .001:
         return "Sensor clipping. Repeat with gentler motion."
@@ -162,14 +162,14 @@ def record_captures(port, keyboard, folder, rate, repetitions, *, session, crc=T
                 cues.append(("before", 0, lengths[1], 0.0))
             elif phase == 2:
                 cues.append(("gesture", len(rows), len(rows)+lengths[2], time.monotonic()-started))
-                print(f"\a[{trial+1}/{repetitions}] GO - {'remain still' if shape == 'idle' else 'draw ONE ' + shape}", flush=True)
+                print(f"\a[{trial+1}/{repetitions}] GO - {'hold naturally; small movements allowed, no deliberate shape' if shape == 'idle' else 'draw ONE ' + shape}", flush=True)
             elif phase == 3:
                 cues.append(("after", len(rows), len(rows)+lengths[3], time.monotonic()-started))
                 print("\aWAIT - stop and hold still", flush=True)
             else:
                 current = counters(decoder) if crc else legacy.counters()
                 issue = ("Stream continuity error." if current != baseline else
-                         quality(rows, rate, time.monotonic()-started))
+                         quality(rows, rate, time.monotonic()-started, shape))
                 if issue:
                     print(f"Rejected: {issue} Repeating {trial+1}/{repetitions}.", flush=True)
                 else:

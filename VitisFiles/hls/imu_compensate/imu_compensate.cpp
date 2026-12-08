@@ -7,7 +7,7 @@
 //
 // Free-running block: it waits for data_in_ap_vld (the one-clock strobe of the sample FIFO),
 // processes the sample and pulses data_out_ap_vld when data_out is valid (not during the first
-// INIT_SAMPLES samples). status: bit 0 gravity gate open (device stationary), bit 1 gyro bias tracking.
+// INIT_SAMPLES samples). status: bit 0 stationary gate open (not the adaptive correction enable), bit 1 gyro bias tracking.
 //
 // Every signal has exactly the width it needs, and every multiply fits one DSP48 (25 x 18 bit
 // signed, sums below 48 bit); the reference model checks all of these on real recordings.
@@ -35,6 +35,16 @@ static const ap_uint<24> LIMIT_GYRO[2] = {10240000, 25600};
 static const ap_int<28> LIMIT_VARIATION[2] = {100821351, 2581026};
 static const ap_uint<36> LIMIT_NORM_LO[2] = {37166783123LL, 39127758416LL};
 static const ap_uint<36> LIMIT_NORM_HI[2] = {43619349637LL, 41547470857LL};
+static const ap_uint<33> CONF_LIMIT[5] = {40960000, 403285407, 6452566514LL, 167966, 42949673};
+static const ap_uint<5> CONF_SHIFT[5] = {11, 14, 18, 3, 11};
+static const ap_uint<16> CONF_SCALE[5] = {53687, 43622, 43622, 51141, 51200};
+static const ap_uint<36> MEAN_N2 = 40328540715LL;
+static const ap_uint<21> SAMPLE_N2 = 1049785;
+static const ap_uint<22> QUIET_W = 2560000;
+static const ap_uint<25> QUIET_V = 25205337;
+static const ap_uint<36> QUIET_LO = 38731530503LL;
+static const ap_uint<36> QUIET_HI = 41957813759LL;
+constexpr int RECOVERY_SAMPLES = 1959;
 // ==== end generated ====
 
 // Loop over x, y, z. Time is no constraint (a sample takes ~100 of the ~160000 clocks between two
@@ -65,6 +75,20 @@ static void unit(ap_int<25> v[3]) {
     AXES(i) v[i] -= (v[i] * e + 524288) >> 20;
 }
 
+static ap_uint<18> q15mul(ap_uint<17> a, ap_uint<16> b) {
+#pragma HLS INLINE
+    return (ap_int<18>(a) * ap_int<17>(b) + 16384) >> 15;
+}
+
+static ap_uint<16> confidence(ap_uint<43> value, int k, bool squared) {
+#pragma HLS INLINE
+    if (value >= CONF_LIMIT[k]) return 0;
+    ap_uint<16> x = value >> CONF_SHIFT[k];
+    ap_uint<17> r = (ap_int<17>(x) * ap_int<18>(CONF_SCALE[k]) + 16384) >> 15;
+    if (r > 32768) r = 32768;
+    return 32768 - (squared ? q15mul(r, r) : ap_uint<18>(r));
+}
+
 void imu_compensate(ap_uint<96> data_in, ap_uint<96> &data_out, ap_uint<2> &status) {
 #pragma HLS INTERFACE mode=ap_ctrl_none port=return
 #pragma HLS INTERFACE mode=ap_vld port=data_in
@@ -74,16 +98,17 @@ void imu_compensate(ap_uint<96> data_in, ap_uint<96> &data_out, ap_uint<2> &stat
 #pragma HLS ALLOCATION operation instances=mul limit=1
 
     // state (reset by ap_rst)
-    static ap_uint<10> index = 0;                       // samples seen, saturates at INIT_SAMPLES
+    static ap_uint<12> index = 0;                       // samples seen, saturates at RECOVERY_SAMPLES
     static Entry ring[WINDOW];                          // the last WINDOW samples
 #pragma HLS AGGREGATE variable=ring
 #pragma HLS RESET variable=ring off        // only read once every entry has been rewritten: no reset needed
     static ap_uint<8> ring_pos = 0;
+    static bool window_full = false;
     static ap_int<21> sum_a[3];                         // window sums
     static ap_uint<34> sum_aa;
     static ap_uint<36> sum_ww;
     static ap_uint<10> dwell[2];                        // consecutive stationary samples: gate, bias tracking
-    static ap_int<23> init_a[3];                        // sum of the coarse accel over the first INIT_SAMPLES
+    static ap_int<24> init_a[3];                        // gyro-aligned startup sum
     static ap_int<25> gravity[3];                       // unit vector, Q.23
     static ap_int<32> bias[3] = {GYRO_BIAS_START[0], GYRO_BIAS_START[1], GYRO_BIAS_START[2]};   // gyro bias, Q.16 counts
     static ap_int<16> prev_gyro[3];
@@ -111,7 +136,7 @@ void imu_compensate(ap_uint<96> data_in, ap_uint<96> &data_out, ap_uint<2> &stat
     }
 
     // 2. trailing-window sums (exact integers: no drift) and stationarity
-    const bool full = index >= WINDOW;
+    const bool full = window_full;
     const Entry gone = ring[ring_pos];                  // the sample leaving the window
     ring[ring_pos] = now;
     ring_pos = ring_pos == WINDOW - 1 ? 0 : int(ring_pos) + 1;
@@ -158,28 +183,83 @@ void imu_compensate(ap_uint<96> data_in, ap_uint<96> &data_out, ap_uint<2> &stat
         AXES(i) bias[i] += (d4[i] * BIAS_GAIN + 131072) >> 18;
     }
 
-    // 4. gravity: the direction of the mean of the first INIT_SAMPLES samples, then g' = g - omega x g
-    //    plus a pull towards the measured direction while stationary
+    // 4. gravity: gyro-aligned startup average, then g' = g - omega x g
+    //    plus confidence-weighted correction and quiet-state recovery
     ap_int<25> v[3];
     if (index < INIT_SAMPLES) {
+        if (index != 0) {
+            ap_int<18> omega[3];
+            AXES(i) omega[i] = (m4[i] * GYRO_STEP + 131072) >> 18;
+            AXES(i) {
+                const int j = (i + 1) % 3, k = (i + 2) % 3;
+                const ap_int<44> cross = omega[j] * init_a[k] - omega[k] * init_a[j];
+                v[i] = init_a[i] - ((cross + 8388608) >> 24);
+            }
+            AXES(i) init_a[i] = v[i];
+        }
         AXES(i) init_a[i] += now.a[i];
         if (index == INIT_SAMPLES - 1) {
-            AXES(i) v[i] = (init_a[i] * INIT_UNIT + 4096) >> 13;
+            ap_int<24> a[3];
+            ap_uint<24> peak = 0;
+            AXES(i) {
+                a[i] = init_a[i];
+                ap_uint<24> magnitude = a[i] < 0 ? ap_uint<24>(-a[i]) : ap_uint<24>(a[i]);
+                if (magnitude > peak) peak = magnitude;
+            }
+            // Prescale the initial vector into the Newton iteration's convergence range.
+            for (int j = 0; j < 4 && peak > 1048576; j++) {
+#pragma HLS LOOP_TRIPCOUNT min=0 max=4
+                AXES(i) a[i] >>= 1;
+                peak >>= 1;
+            }
+            for (int j = 0; j < 19 && peak != 0 && peak < 524288; j++) {
+#pragma HLS LOOP_TRIPCOUNT min=0 max=19
+                AXES(i) a[i] <<= 1;
+                peak <<= 1;
+            }
+            AXES(i) v[i] = (a[i] * INIT_UNIT + 4096) >> 13;
+            for (int j = 0; j < 11; j++) {
+#pragma HLS PIPELINE off
+                unit(v);
+            }
         }
     } else {
-        ap_int<18> omega[3];                            // [rad], Q.24
-        ap_int<25> measured[3];
-        AXES(i) {
-            omega[i] = (m4[i] * GYRO_STEP + 131072) >> 18;
-            measured[i] = (ug[i] * ACCEL_UNIT + 32) >> 6;
-        }
-        unit(measured);
+        ap_int<18> omega[3];
+        AXES(i) omega[i] = (m4[i] * GYRO_STEP + 131072) >> 18;
         AXES(i) {
             const int j = (i + 1) % 3, k = (i + 2) % 3;
             const ap_int<44> cross = omega[j] * gravity[k] - omega[k] * gravity[j];
-            ap_int<20> pull = 0;
-            if (gate) pull = (ap_int<25>((measured[i] - gravity[i]) >> 1) * PULL_GAIN + 4194304) >> 23;
-            v[i] = gravity[i] - ((cross + 8388608) >> 24) + pull;
+            v[i] = gravity[i] - ((cross + 8388608) >> 24);
+        }
+        unit(v);
+        const ap_uint<27> instant = now.aa >= SAMPLE_N2 ? ap_uint<27>(now.aa-SAMPLE_N2) : ap_uint<27>(SAMPLE_N2-now.aa);
+        if (fits && instant < CONF_LIMIT[3]) {
+            ap_uint<16> conf = confidence(sum_ww, 0, false);
+            conf = q15mul(conf, confidence(variation >= CONF_LIMIT[1] ? ap_uint<38>(CONF_LIMIT[1]) : variation > 0 ? ap_uint<38>(variation) : ap_uint<38>(0), 1, false));
+            conf = q15mul(conf, confidence(norm2 >= MEAN_N2 ? ap_uint<38>(norm2-MEAN_N2) : ap_uint<38>(MEAN_N2-norm2), 2, true));
+            conf = q15mul(conf, confidence(instant, 3, true));
+            const bool quiet = gate && sum_ww < QUIET_W && variation < QUIET_V && norm2 > QUIET_LO && norm2 < QUIET_HI;
+            if (conf || quiet) {
+                ap_int<25> measured[3];
+                AXES(i) measured[i] = (ug[i] * ACCEL_UNIT + 32) >> 6;
+                unit(measured);
+                unit(measured);
+                ap_uint<28> innovation = 0;
+                bool close = true;
+                AXES(i) {
+                    const ap_int<19> delta = (measured[i] - v[i]) >> 7;
+                    close &= delta > -8192 && delta < 8192;
+                    const ap_int<14> d = delta;
+                    innovation += d*d;
+                }
+                conf = q15mul(conf, close ? confidence(innovation, 4, false) : ap_uint<16>(0));
+                if (quiet) {
+                    const ap_uint<16> floor = index < RECOVERY_SAMPLES ? 32768 : 1638;
+                    if (conf < floor) conf = floor;
+                }
+                const ap_int<18> gain = q15mul(PULL_GAIN, conf);
+                AXES(i) v[i] += (ap_int<25>((measured[i] - v[i]) >> 1) * gain + 4194304) >> 23;
+            }
         }
     }
     if (index >= INIT_SAMPLES - 1) {
@@ -204,6 +284,7 @@ void imu_compensate(ap_uint<96> data_in, ap_uint<96> &data_out, ap_uint<2> &stat
         status = (strict << 1) | gate;
     }
 
-    if (index < INIT_SAMPLES) index++;
+    if (index == WINDOW - 1) window_full = true;
+    if (index < RECOVERY_SAMPLES) index++;
     AXES(i) prev_gyro[i] = gyro[i];
 }

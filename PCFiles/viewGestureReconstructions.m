@@ -348,6 +348,11 @@ function [X,gate,startRest,n0]=compensateLocal(raw,fs,c,g0,init_s)
     g=mean(a0,1);
     startRest=sqrt(mean(sum(w0.^2,2)))<=c.gyroRMS_dps && ...
         sqrt(mean(sum((a0-g).^2,2)))<=c.accelVariation_g && abs(norm(g)-1)<=c.accelNormTolerance_g;
+    g=a0(1,:);
+    for i=2:n0
+        omega=0.5*(w0(i,:)+w0(i-1,:))*(pi/180/fs);
+        g=g-cross(omega,g)+a0(i,:);
+    end
     assert(norm(g)>1e-8,'Gravity initialization indeterminate.'); g=g/norm(g);
     X=nan(n,6); bias=c.gyroBias_dps;
     gain=1-exp(-1/(fs*c.gravityTau_s)); bgain=1-exp(-1/(fs*c.gyroBiasTau_s));
@@ -355,9 +360,16 @@ function [X,gate,startRest,n0]=compensateLocal(raw,fs,c,g0,init_s)
         if strict(i), bias=bias+bgain*(w(i,:)-bias); end
         omega=(0.5*(w(i,:)+w(i-1,:))-bias)*(pi/180/fs);
         g=g-cross(omega,g); g=g/norm(g);
-        if gate(i)
-            an=norm(a(i,:));
-            if an>1e-8, g=g+gain*(a(i,:)/an-g); g=g/norm(g); end
+        an=norm(a(i,:));
+        if an>1e-8 && abs(an^2-1)<.16
+            target=a(i,:)/an;
+            conf=max(0,1-(wr(i)/16)^2)*max(0,1-(ar(i)/.10)^2) ...
+                *max(0,1-((sum(am(i,:).^2)-1)/.16)^2) ...
+                *max(0,1-((an^2-1)/.16)^2)*max(0,1-(norm(target-g)/.10)^2);
+            if gate(i) && wr(i)<4 && ar(i)<.025 && mag(i)<.02
+                if i-1<round(2.5*fs), conf=1; else, conf=max(conf,.05); end
+            end
+            g=g+gain*conf*(target-g); g=g/norm(g);
         end
         X(i,:)=[(a(i,:)-g)*g0,w(i,:)-bias];
     end

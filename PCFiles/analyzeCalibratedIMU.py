@@ -146,11 +146,10 @@ def dwell_gate(wr,ar,mag,fs,wt,at,mt,dwell):
 
 
 @njit
-def propagate(a,w,gyro,fs,gate,strict,tau,init_n):
+def propagate(a,w,gyro,fs,gate,strict,tau,init_n,confidence_features):
     """Body-frame gravity, midpoint gyro, normalized first-order cross product.
 
-    During initialization gravity is estimated by averaging the accelerometer
-    over an assumed stationary interval. Warmup samples are flagged invalid
+    During initialization gravity is estimated by gyro-aligning acceleration samples. Warmup samples are flagged invalid
     by callers; the old captures may violate the stationarity assumption. For normal operation each step
     uses only current/past input; no quaternion or world frame is required.
     """
@@ -159,10 +158,12 @@ def propagate(a,w,gyro,fs,gate,strict,tau,init_n):
     grav=np.zeros((n,3))
     wb=np.zeros((n,3))
     bias=gyro.copy()
-    # Initialize using a stable mean. At low angular speed, averaging in the
-    # sensor frame is sufficient; startup with motion is explicitly flagged.
+    # Accumulate acceleration in the current body frame, including startup rotations.
     g=np.zeros(3)
     for i in range(init_n):
+        if i:
+            omega=(.5*(w[i]+w[i-1])-bias)*(np.pi/180/fs)
+            g-=np.cross(omega,g)
         g+=a[i]
     g/=np.linalg.norm(g)
     gain=1-np.exp(-1/(fs*tau)) if tau>0 else 0.
@@ -176,11 +177,18 @@ def propagate(a,w,gyro,fs,gate,strict,tau,init_n):
         omega=(.5*(w[i]+w[i-1])-bias)*(np.pi/180/fs)
         g-=np.cross(omega,g)
         g/=np.linalg.norm(g)
-        if gate[i]:
-            an=np.linalg.norm(a[i])
-            if an>1e-8:
-                g+=gain*(a[i]/an-g)
-                g/=np.linalg.norm(g)
+        an=np.linalg.norm(a[i])
+        if an>1e-8 and abs(an*an-1)<.16:
+            wr,ar,mag,mean_n2=confidence_features[i]
+            target=a[i]/an
+            e=np.linalg.norm(target-g)
+            conf=max(0.,1-(wr/16)**2)*max(0.,1-(ar/.10)**2)
+            conf*=max(0.,1-((mean_n2-1)/.16)**2)
+            conf*=max(0.,1-((an*an-1)/.16)**2)*max(0.,1-(e/.10)**2)
+            if gate[i] and wr<4 and ar<.025 and mag<.02:
+                conf=max(conf,1. if i<round(2.5*fs) else .05)
+            g+=gain*conf*(target-g)
+            g/=np.linalg.norm(g)
         grav[i]=g
         out[i]=a[i]-g
         wb[i]=w[i]-bias
@@ -219,7 +227,7 @@ def apply(rec,gyro,settings,tau,init_s,adaptive=True):
     strict=dwell_gate(*rec["features"],fs,.4,.008,.015,.7) if adaptive else np.zeros(len(a),bool)
     n0=max(2,round(init_s*fs))
     if n0>=len(a): raise ValueError("Capture too short for initialization")
-    linear,gravity,wc=propagate(a,w,gyro,fs,gate,strict,tau,n0)
+    linear,gravity,wc=propagate(a,w,gyro,fs,gate,strict,tau,n0,np.ascontiguousarray(np.column_stack((*rec["features"],np.sum(rolling(a,round(.25*fs))**2,axis=1)))))
     return linear,gravity,wc,gate,strict,n0
 
 

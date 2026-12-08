@@ -167,7 +167,7 @@ sampling strategy to avoid aliasing.
 
 ## IMU calibration and gravity compensation (HLS)
 
-`HlsFiles/imu_compensate/` is a Vitis HLS block that applies the bias/scale calibration and the
+`VitisFiles/hls/imu_compensate/` is a Vitis HLS block that applies the bias/scale calibration and the
 causal gravity compensation from `analyzeCalibratedIMU.py` / `analyzeFilterSpecifications.m`.
 It sits between `SampleCDC` and the FIR filters, in the 125 MHz `clk` domain, and uses the same
 96-bit sample layout in and out (`AZ AY AX GZ GY GX`, int16 each).
@@ -178,21 +178,29 @@ It sits between `SampleCDC` and the FIR filters, in the 125 MHz `clk` domain, an
 | `data_in_ap_vld` | in | one-clock strobe, `SampleCDC/data_ready` (the "activate") |
 | `data_out[95:0]` | out | same layout: linear acceleration and bias-corrected rate, 1/64 (m/s^2 or deg/s) per LSB |
 | `data_out_ap_vld` | out | one-clock strobe for the next stage (the "data_ready") |
-| `status[1:0]`, `status_ap_vld` | out | bit 0 gravity gate open (stationary), bit 1 gyro bias tracking (valid together with `data_out`) |
+| `status[1:0]`, `status_ap_vld` | out | bit 0 stationary gate open (diagnostic, not adaptive correction enable), bit 1 gyro bias tracking (valid together with `data_out`) |
 | `ap_clk`, `ap_rst` | in | `clk` and `SampleCDC/rst_out` (active high) |
 
-Synthesized for the PYNQ-Z2 (xc7z020) at 125 MHz, post-route in Vivado 2025.2: 5.6k LUT, 5.4k FF,
-4 DSP, 5 BRAM, timing met (6.9 ns achieved against an 8 ns clock). One sample takes at most 116
-clocks; 159,500 are available at 783.6 Hz, so the whole block shares a single 32x32 multiplier.
+The core targets the PYNQ-Z2 (xc7z020) at 125 MHz. The HLS synthesis and implementation
+reports in the build directory give the resource and timing results for the current version.
 
-There is no output during the first second after reset while gravity is initialised: hold the
-sensor still. All timing (window, dwell counts, gains, gyro integration step) uses the measured
+There is no output during the first second after reset while gravity is initialised.
+The startup acceleration sum is rotated using bias-corrected gyro measurements and
+normalized with prescaling and repeated Newton steps. Hold the sensor still when
+possible; sustained linear acceleration remains indistinguishable from gravity. All timing (window, dwell counts, gains, gyro integration step) uses the measured
 rate in `calibration.json` (783.6 Hz), not the nominal 833 Hz.
 
-The arithmetic is plain C++ in `imu_compensate.cpp` (about 200 lines): calibrate, trailing-window
+Gravity correction uses a Q15 confidence derived from the trailing gyro energy,
+acceleration variance, mean acceleration norm, instantaneous acceleration norm,
+and disagreement with the gyro-propagated direction. During the first 2.5 seconds,
+the original quiet-state gate can restore full correction; thereafter a small
+quiet-state recovery floor prevents permanent rejection. The static calibration
+and strict gyro bias tracking are unchanged.
+
+The arithmetic is plain C++ in `imu_compensate.cpp`: calibrate, trailing-window
 sums and gate, gyro bias, gravity propagate/correct, output. The gravity vector is renormalised
 with one Newton step (`v * (3 - |v|^2) / 2`), so there is no square root and no divider; shifts
-are plain floor shifts except where an output is rounded. `imu_constants.h` is generated:
+are plain floor shifts except where an output is rounded. The constants block in `imu_compensate.cpp` is generated:
 
 ```bash
 # after every new calibration.json
@@ -201,11 +209,10 @@ python3 PCFiles/imu_compensator.py --calibration AnalysisResults/<run>/calibrati
 
 # C simulation + synthesis (settings64.sh from the Vivado/Vitis install)
 source <install>/Vitis/settings64.sh
-mkdir -p HlsFiles/imu_compensate/build && cd HlsFiles/imu_compensate/build
-vitis-run --mode hls --tcl ../run_hls.tcl            # C simulation, synthesis, writes imu_compensate_ip.zip
+IMU_BUILD_DIR="$PWD/.build" IMU_HLS_CORE=imu_compensate vitis-run --mode hls --tcl scripts/setup_hls.tcl
 ```
 
-In the `DataHandler` block design, add `imu_compensate_ip.zip` to the IP repository and use it in
+In the `DataHandler` block design, use the generated `.build/ip/imu_compensate` IP and use it in
 place of the RTL module:
 
 ```tcl
