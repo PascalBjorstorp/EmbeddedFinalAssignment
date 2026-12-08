@@ -10,11 +10,11 @@ Zynq-7000 device support. The source of truth is `VivadoFiles/`,
 | --- | --- |
 | `VivadoFiles/` | VHDL, constraints and block-design Tcl for the FPGA design |
 | `VitisFiles/application/` | ARM application that streams IMU samples over UART |
-| `VitisFiles/hls/` | Vitis HLS cores: `imu_compensate`, `FIR_lowpass`, `IIR_lowpass` |
+| `VitisFiles/hls/` | Vitis HLS cores: `imu_compensate`, `FIR_lowpass`, `IIR_lowpass`, `geometry_features`, `geometry_cnn` |
 | `scripts/`, `setup.sh`, `setup.ps1` | Rebuild the Vivado project, HLS cores and Vitis workspace |
 | `PCFiles/acquisition/` | Serial protocol decoder, recorders and viewers for IMU captures |
 | `PCFiles/dataset/` | Calibration analysis, bit-exact compensator model, training-data generation |
-| `PCFiles/classifier/` | Geometric CNN features, training script and the selected model |
+| `CNN_geo/` | Geometric CNN: features, training script, selected model and FPGA fixed-point model |
 | `PCFiles/matlab/` | MATLAB filter/sampling analysis, viewers and their result tables |
 | `Data/` | Raw recordings (`<shape>/*.csv` + `.json`) and calibration sessions |
 | `trainingData_mixed/` | Cached, preprocessed original recordings (output of `exportTrainingData.py`) |
@@ -89,8 +89,10 @@ $env:IMU_XSA = (Resolve-Path ".\.build\IMU_data_transmitter_wrapper.xsa").Path
 
 ### Outputs
 
-- `Vivado/Vivado.xpr`: open in Vivado to edit the block designs. Setup refuses
-  to run while this folder exists; move it to a backup first.
+- `Vivado/IMU_data_transmitter/Vivado.xpr`: open in Vivado to edit the block designs. Setup refuses
+  to run while this project folder exists; move that project to a backup first.
+- `Vivado/GestureIntegration/VivadoIntegration.xpr`: gesture inference integration project.
+- `Vivado/ip/`: shared exported HLS IP used by both Vivado projects.
 - `.build/` (or `IMU_BUILD_DIR`): HLS projects and IP (`ip/`), build logs,
   timing/utilization reports and the exported `IMU_data_transmitter_wrapper.xsa`.
 - `.build/vitis/`: Vitis workspace (platform DataFetcher, application DataTransmitter).
@@ -158,9 +160,9 @@ keep test recordings separate.
 
 ## DataHandler preprocessing hardware
 
-Open `Vivado/Vivado.xpr` and the DataHandler block design.
-The source is `VivadoFiles/DataHandler.tcl` (filter selector:
-`VivadoFiles/filterSelector.tcl`).
+Open `Vivado/IMU_data_transmitter/Vivado.xpr` and the DataHandler block design.
+The source is `VivadoFiles/DataHandler/DataHandler.tcl` (filter selector:
+`VivadoFiles/DataHandler/filterSelector.tcl`).
 
 DataFetcher (5.208 MHz) -> SampleCDC -> Compensation (HLS) -> FilterSelector
 (raw, FIR or IIR, chosen by `sel`) -> Decimation -> Normalization -> NN buffer
@@ -172,7 +174,7 @@ per channel. Compensation and the HLS filters use 6 fractional bits on
 all axes, in m/s^2 or deg/s. Normalization outputs 12 fractional bits.
 Decimation retains valid sample indices 0,16,32,... (about 49 Hz).
 The normalizer uses fixed per-axis Q6 means and Q20 gains. The deployment
-profile in `VivadoFiles/Normalization.vhd` scales the recorded FIR and IIR
+profile in `VivadoFiles/DataHandler/Normalization.vhd` scales the recorded FIR and IIR
 outputs to approximately ±6. Its fitted parameters are listed in
 `AnalysisResults/imu_pipeline/normalizer_fit.csv`. For a train-only
 standardization experiment, derive a separate set of constants:
@@ -246,12 +248,51 @@ source <install>/Vitis/settings64.sh
 IMU_BUILD_DIR="$PWD/.build" IMU_HLS_CORE=imu_compensate vitis-run --mode hls --tcl scripts/setup_hls.tcl
 ```
 
-`setup.sh` builds this core automatically and `VivadoFiles/DataHandler.tcl` instantiates it as
+`setup.sh` builds this core automatically and `VivadoFiles/DataHandler/DataHandler.tcl` instantiates it as
 `xilinx.com:hls:imu_compensate:1.0` between `SampleCDC` and `FilterSelector`.
 
 `PCFiles/dataset/imu_compensator.py` is the bit-exact integer reference of the C++ (`--verify` compares it
 with the floating-point estimator over a whole session). `test_data/` holds raw samples and the
 expected outputs the C simulation replays.
+
+## Geometric CNN on the FPGA (HLS)
+
+The geometric CNN of `CNN_geo/` runs in fixed point as two HLS cores, joined by a stream of 66 feature words per window:
+
+| Core | Does | Contains |
+| --- | --- | --- |
+| `VitisFiles/hls/geometry_features/` | 147-sample window stream of `imu_window` -> trajectory -> 66 shape features | the geometry: quaternion integration, arc-length resampling, chord features |
+| `VitisFiles/hls/geometry_cnn/` | 66 features -> class of the window | only the network: standardisation, CNN and argmax (confirming a class over several windows is left to another block) |
+
+The network core is the part that changes when the CNN is retrained, so it is the one that could become a reconfigurable
+module (DFX is not set up yet). `CNN_geo/geometryCnnModel.py` is the bit-exact integer model of both cores and generates
+their constants headers and the C simulation vectors:
+
+```bash
+python3 CNN_geo/geometryCnnModel.py                          # constants of CNN_geo/models/geometry_classifier.npz
+python3 CNN_geo/geometryCnnModel.py --vectors <samples.npz>  # also the test vectors (format: see the script docstring)
+
+# C simulation (against the model) + synthesis + IP export, one core at a time
+IMU_BUILD_DIR="$PWD/.build" IMU_HLS_CORE=geometry_features vitis-run --mode hls --tcl scripts/setup_hls.tcl
+IMU_BUILD_DIR="$PWD/.build" IMU_HLS_CORE=geometry_cnn vitis-run --mode hls --tcl scripts/setup_hls.tcl
+```
+
+`geometry_features` is simulated on its own (66 features per window); `geometry_cnn` is simulated behind it, so its
+simulation checks the whole chain: the class of 1,363 windows. Besides the recorded windows (input modes 0 to 2) the test
+data holds directed windows (input mode 3): rest, full-scale and alternating inputs, a constant 1 g offset, a circle
+longer than the 25 bit arc length, a fast spin and noise. Both cores need whole windows (147 and 66 words): if the
+producer drops part of one, every later window is misaligned until the core is reset.
+
+Out of context at 8 ns (Vivado 2025.2, xc7z020, after place and route):
+
+| Core | LUT | FF | DSP | BRAM tiles | Critical path | Clocks per window |
+| --- | --- | --- | --- | --- | --- | --- |
+| `geometry_features` | 6,210 (11.7 %) | 7,239 (6.8 %) | 2 (0.9 %) | 6 (4.3 %) | 7.71 ns, met | about 13,400 |
+| `geometry_cnn` | 1,433 (2.7 %) | 1,545 (1.5 %) | 1 (0.5 %) | 3 (2.1 %) | 6.77 ns, met | about 12,500 |
+
+Both cores do their products on pipelined DSP48E1 multipliers that take a new product every clock: one in `geometry_cnn`,
+two in `geometry_features`. The next window arrives after about 2.5 million clocks. The cores are not part of
+`setup.sh` or the block design yet.
 
 ## Training data and classifier
 

@@ -3,7 +3,7 @@ set root [file dirname [file dirname [file normalize [info script]]]]
 set src [file join $root VivadoFiles]
 set out [file normalize [lindex $argv 0]]
 set build [lindex $argv 1]
-set project [file join $root Vivado]
+set project [file join $root Vivado IMU_data_transmitter]
 set release [version -short]
 set_param general.maxThreads 2
 if {$release ni {2025.2 2026.1}} {error "Use Vivado 2025.2 or 2026.1"}
@@ -11,12 +11,19 @@ if {[file exists [file join $project Vivado.xpr]]} {error "Move the existing Viv
 create_project Vivado $project -part xc7z020clg400-1
 set_property target_language VHDL [current_project]
 set_property XPM_LIBRARIES {XPM_CDC XPM_MEMORY XPM_FIFO} [current_project]
-set_property ip_repo_paths [list [file join $out ip]] [current_project]
+set shared_ip [file join $root Vivado ip]
+file mkdir $shared_ip
+foreach core {imu_compensate FIR_lowpass IIR_lowpass} {
+    set source_ip [file join $out ip $core]
+    set target_ip [file join $shared_ip $core]
+    if {![file exists $target_ip]} {file copy $source_ip $target_ip}
+}
+set_property ip_repo_paths [list $shared_ip] [current_project]
 update_ip_catalog
 foreach core {imu_compensate FIR_lowpass IIR_lowpass} {
     if {![llength [get_ipdefs -all xilinx.com:hls:$core:1.0]]} {error "Missing HLS IP: $core"}
 }
-foreach f {CTRL.vhd addrSM.vhd clock_div.vhd bram_writer.vhd imu_sample_cdc.vhd MUX_3_to_1.vhd Decimation.vhd Normalization.vhd window.vhd} {
+foreach f {IMU_Data_fetcher/CTRL.vhd IMU_Data_fetcher/addrSM.vhd IMU_Data_fetcher/clock_div.vhd bramHandling/bram_writer.vhd DataHandler/imu_sample_cdc.vhd DataHandler/MUX_3_to_1.vhd DataHandler/Decimation.vhd DataHandler/Normalization.vhd Inference/window.vhd} {
     add_files -norecurse [file join $src $f]
 }
 add_files -fileset constrs_1 -norecurse [glob -directory $src *.xdc]
@@ -24,6 +31,7 @@ update_compile_order -fileset sources_1
 
 foreach design {IMU_Data_fetcher DataHandler bramHandling ps_side IMU_data_transmitter} {
     set path [file join $src $design.tcl]
+    if {$design ne "IMU_data_transmitter"} {set path [file join $src $design $design.tcl]}
     set fd [open $path r]
     set script [read $fd]
     close $fd
@@ -50,7 +58,7 @@ if {$build eq "1"} {
     launch_runs impl_1 -to_step write_bitstream -jobs $::env(IMU_JOBS)
     wait_on_run impl_1
     if {![string match "*write_bitstream Complete*" [get_property STATUS [get_runs impl_1]]]} {
-        error "Implementation did not complete; inspect Vivado/Vivado.runs"
+        error "Implementation did not complete; inspect Vivado/IMU_data_transmitter/Vivado.runs"
     }
     open_run impl_1
     report_timing_summary -file [file join $out timing.rpt]

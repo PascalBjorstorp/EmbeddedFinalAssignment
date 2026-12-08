@@ -145,7 +145,7 @@ try {
     if ($Mode -eq "check") { exit 0 }
     if ($Mode -eq "quick") { $Mode = "all" }
 
-    if ($Mode -ne "software" -and (Test-Path -LiteralPath (Join-Path $root "Vivado\Vivado.xpr"))) {
+    if ($Mode -ne "software" -and (Test-Path -LiteralPath (Join-Path $root "Vivado\IMU_data_transmitter\Vivado.xpr"))) {
         throw "Close Vivado and move the existing Vivado/ folder to a backup before rebuilding."
     }
     if ($Mode -notin @("vivado", "hardware") -and (Test-Path -LiteralPath (Join-Path $buildDir "vitis"))) {
@@ -176,8 +176,8 @@ try {
             Invoke-LoggedCommand -Executable $vivado -Arguments @(
                 "-mode", "batch", "-source", $tcl, "-tclargs", $buildDir, $build
             ) -LogPath "vivado_setup.log"
-            if (-not (Test-Path (Join-Path $root "Vivado\Vivado.xpr") -PathType Leaf) -or
-                -not (Test-Path (Join-Path $root "Vivado\Vivado.srcs\sources_1\bd\IMU_data_transmitter\IMU_data_transmitter.bd") -PathType Leaf)) {
+            if (-not (Test-Path (Join-Path $root "Vivado\IMU_data_transmitter\Vivado.xpr") -PathType Leaf) -or
+                -not (Test-Path (Join-Path $root "Vivado\IMU_data_transmitter\Vivado.srcs\sources_1\bd\IMU_data_transmitter\IMU_data_transmitter.bd") -PathType Leaf)) {
                 throw "Missing Vivado project or top-level block design"
             }
             if ($build -eq "1" -and -not (Test-Path "IMU_data_transmitter_wrapper.xsa" -PathType Leaf)) {

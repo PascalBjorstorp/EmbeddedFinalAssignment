@@ -7,7 +7,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 VIVADO_FILES = ROOT / "VivadoFiles"
-DEFAULT_PROJECT = ROOT / "Vivado/EmbeddedFinalAss.xpr"
+DEFAULT_PROJECT = ROOT / "Vivado/IMU_data_transmitter/Vivado.xpr"
 CHANNELS = ("ax", "ay", "az", "gx", "gy", "gz")
 
 
@@ -28,15 +28,15 @@ def vhdl_defaults(path):
 def hardware_settings(project=DEFAULT_PROJECT):
     path = data_handler_bd(project)
     components = json.loads(path.read_text())["design"]["components"] if path.is_file() else {}
-    decimator = vhdl_defaults(VIVADO_FILES / "Decimation.vhd")
-    normalizer = vhdl_defaults(VIVADO_FILES / "Normalization.vhd")
+    decimator = vhdl_defaults(VIVADO_FILES / "DataHandler/Decimation.vhd")
+    normalizer = vhdl_defaults(VIVADO_FILES / "DataHandler/Normalization.vhd")
     for cell, defaults in (("Decimation", decimator), ("Normalization", normalizer)):
         parameters = components.get(cell, {}).get("parameters", {})
         for name in defaults.keys() & parameters.keys():
             defaults[name] = int(parameters[name]["value"])
 
     decimation = decimator["FACTOR"]
-    window = vhdl_defaults(VIVADO_FILES / "window.vhd")["G_WINDOW_SIZE"]
+    window = vhdl_defaults(VIVADO_FILES / "Inference/window.vhd")["G_WINDOW_SIZE"]
     mu = np.array([normalizer[f"MU_{ch.upper()}"] for ch in CHANNELS], dtype=np.int64)
     k = np.array([normalizer[f"K_{ch.upper()}"] for ch in CHANNELS], dtype=np.int64)
     return decimation, window, mu, k

@@ -4,9 +4,9 @@ Use Python 3.11+ from the repository root. Install a PyTorch build suitable
 for your GPU, then the remaining requirements.
 
 ```bash
-python -m pip install -r PCFiles/classifier/training-requirements.txt
+python -m pip install -r CNN_geo/training-requirements.txt
 python PCFiles/dataset/prepareTrainingMixture.py
-python PCFiles/classifier/trainGeometryClassifier.py --device auto
+python CNN_geo/trainGeometryClassifier.py --device auto
 ```
 
 Preparation downloads the exact tested processed A and S pools from the
@@ -34,7 +34,7 @@ exact duplicates or empirical near-copy threshold violations in the selected S.
 
 ## Geometric CNN
 
-`classifier/models/geometry_classifier.npz` contains the 1,733-parameter
+`CNN_geo/models/geometry_classifier.npz` contains the 1,733-parameter
 CNN (11,408 MACs/inference), feature scaler, class order and confirmation
 thresholds. Six training seeds achieved 5,373/5,382 correct original
 validation predictions (99.83%). All 648 expected continuous detections
@@ -73,7 +73,7 @@ of 360,036 raw predictions across all six models and 60,006 windows.
 No continuous predictions or confirmed transitions changed. Remaining
 arithmetic was floating point: full fixed-point verification and
 FPGA synthesis are still required. See
-`classifier/models/geometry_classifier_metrics.json` for aggregate metrics.
+`CNN_geo/models/geometry_classifier_metrics.json` for aggregate metrics.
 
 For SNN work, install `SNN/requirements.txt` as well:
 

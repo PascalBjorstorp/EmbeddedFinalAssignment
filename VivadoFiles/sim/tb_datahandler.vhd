@@ -1,21 +1,28 @@
 ----------------------------------------------------------------------------------
--- Company:
--- Engineer:
---
+-- Company: 
+-- Engineer: 
+-- 
 -- Create Date: 12/07/2026
--- Design Name:
+-- Design Name: 
 -- Module Name: tb_datahandler - Behavioral
--- Project Name:
--- Target Devices:
--- Tool Versions:
--- Description: Replay recorded IMU samples through the DataHandler BD.
---
--- Dependencies:
---
+-- Project Name: 
+-- Target Devices: 
+-- Tool Versions: 
+-- Description: Replays recorded IMU samples through two copies of the DataHandler block design (FIR and IIR selected) and
+--              through the bramHandling block design, and compares every output with the expected values.
+-- 
+-- Dependencies: 
+-- 
 -- Revision:
 -- Revision 0.01 - File Created
 -- Additional Comments:
---
+-- Needs the simulation models of the DataHandler_inst_0 and bramHandling_inst_0 block designs and the vector file
+-- VECTOR_FILE (pipeline_vectors.txt, made by PCFiles/dataset/testDataHandler.py).
+-- Per line: input sample, valid (compensation is initialised: filtered output), retain (the decimator keeps it),
+-- expected FIR, IIR, FIR NN and IIR NN sample.
+-- While the compensation starts (valid = 0) the first copy passes the sample through (raw bypass).
+-- Checks: pulse counts and values of every stream, and the BRAM recorder (counter and the three words of the sample).
+-- 
 ----------------------------------------------------------------------------------
 
 library ieee;
@@ -32,6 +39,7 @@ entity tb_datahandler is
 end tb_datahandler;
 
 architecture Behavioral of tb_datahandler is
+    -- Block designs under test
     component DataHandler_inst_0 is
         port (
             fetch_clk, clk, rst : in std_logic;
@@ -57,20 +65,26 @@ architecture Behavioral of tb_datahandler is
             sample_valid : in std_logic
         );
     end component;
+    -- Clocks: system clock, slow IMU fetch clock and the PS clock of the BRAM port
     signal clk, fetch_clk, activate, ps_clk : std_logic := '0';
+    -- BRAM port A, the PS side: only read, one word at a time
     signal bram_en : std_logic := '0';
     signal bram_addr : std_logic_vector(12 downto 0) := (others => '0');
     signal bram_word : std_logic_vector(31 downto 0);
     signal rst : std_logic := '1';
     signal raw : std_logic_vector(95 downto 0) := (others => '0');
+    -- Filter selection of the first copy (the second one is fixed to IIR)
     signal sel_fir : std_logic_vector(1 downto 0) := "00";
+    -- Outputs of both copies: recorder stream (data_out) and NN stream (nn_data)
     signal fir, iir, fir_nn, iir_nn : std_logic_vector(95 downto 0);
     signal fir_valid, iir_valid, fir_nn_valid, iir_nn_valid : std_logic;
 begin
+    -- 125 MHz system clock, 50 MHz PS clock. The fetch clock (5.2 MHz) only runs when reset is released.
     clk <= not clk after 4 ns;
     ps_clk <= not ps_clk after 10 ns;
     fetch_clk <= not fetch_clk after 96 ns when rst = '0' else '0';
 
+    -- Two copies of the DataHandler with the same input: one with FIR (raw bypass while the compensation starts), one with IIR
     fir_path : DataHandler_inst_0
         port map(fetch_clk, clk, rst, raw, activate, sel_fir,
                  fir, fir_valid, fir_nn, fir_nn_valid);
@@ -78,6 +92,7 @@ begin
         port map(fetch_clk, clk, rst, raw, activate, "10",
                  iir, iir_valid, iir_nn, iir_nn_valid);
 
+    -- The BRAM recorder stores the stream of the FIR copy; the PS port reads it back
     recorder : bramHandling_inst_0
         port map(BRAM_PORTA_addr => bram_addr, BRAM_PORTA_clk => ps_clk,
                  BRAM_PORTA_din => (others => '0'), BRAM_PORTA_dout => bram_word,
@@ -85,6 +100,7 @@ begin
                  clk => clk, rst => rst, sample_data => fir, sample_valid => fir_valid);
 
     process
+        -- Stimulus and checks
         file vectors : text open read_mode is VECTOR_FILE;
         variable l : line;
         variable x, expected_fir, expected_iir, expected_fir_nn, expected_iir_nn :
@@ -94,6 +110,7 @@ begin
         variable f_count, i_count, fn_count, in_count : natural;
         variable cycles, addr : natural;
         variable recorded : std_logic_vector(95 downto 0);
+        -- check_word: read one BRAM word on the PS port and compare it (a read takes two PS clocks)
         procedure check_word(address : natural; expected : std_logic_vector(31 downto 0)) is
         begin
             wait until falling_edge(ps_clk);
@@ -108,10 +125,12 @@ begin
             bram_en <= '0';
         end procedure;
     begin
+        -- Reset, then start the replay
         wait for 2 us;
         rst <= '0';
         wait for 20 us;
         while not endfile(vectors) loop
+            -- One vector per input sample
             readline(vectors,l);
             hread(l,x);
             read(l,valid);
@@ -134,11 +153,13 @@ begin
                 cycles := 288;
             end if;
 
+            -- Give the sample to the fetch clock domain with one activate pulse
             wait until falling_edge(fetch_clk);
             raw <= x;
             activate <= '1', '0' after 192 ns;
             wait until rising_edge(fetch_clk);
 
+            -- Run the clocks and compare every output pulse with the expected value
             f_count := 0; i_count := 0; fn_count := 0; in_count := 0;
             for k in 1 to cycles loop
                 wait until rising_edge(clk);
@@ -167,11 +188,13 @@ begin
                 end if;
             end loop;
 
+            -- One recorder sample per input; IIR only for valid samples; NN streams only for kept samples
             assert f_count = 1 and i_count = valid
                 report "Missing or duplicate recorder sample " & integer'image(n) &
                     " (FIR=" & integer'image(f_count) & ", IIR=" & integer'image(i_count) & ")" severity failure;
             assert fn_count = retain and in_count = retain
                 report "Missing or duplicate NN sample " & integer'image(n) severity failure;
+            -- BRAM: the counter and the three words of the recorded sample
             if valid = 0 then recorded := x; else recorded := expected_fir; end if;
             addr := 4 + 12 * (n mod 512);
             check_word(0, std_logic_vector(to_unsigned(n+1,32)));

@@ -1,0 +1,544 @@
+  **** HLS Build v2025.2 6295257
+Sourcing Tcl script '/home/akselmo/Documents/GitHub/EmbeddedFinalAssignment/scripts/setup_hls.tcl'
+INFO: [HLS 200-1510] Running: open_project -reset geometry_features 
+WARNING: [HLS 200-2182] The 'geometry_features' project will not automatically appear within Vitis IDE workspaces and is meant only for TCL batch use.  Please use open_component instead of open_project/open_solution to generate Vitis IDE compatible component files and directory structure.
+Resolution: For help on HLS 200-2182 see docs.amd.com/access/sources/dita/topic?Doc_Version=2025.2%20English&url=ug1448-hls-guidance&resourceid=200-2182.html
+INFO: [HLS 200-10] Creating and opening solution '/home/akselmo/Documents/GitHub/EmbeddedFinalAssignment/Vivado/hls/geometry_features/geometry_features'.
+INFO: [HLS 200-1510] Running: set_top geometry_features 
+INFO: [HLS 200-1510] Running: add_files /home/akselmo/Documents/GitHub/EmbeddedFinalAssignment/VitisFiles/hls/geometry_features/geometry_features.cpp 
+INFO: [HLS 200-10] Adding design file '/home/akselmo/Documents/GitHub/EmbeddedFinalAssignment/VitisFiles/hls/geometry_features/geometry_features.cpp' to the project
+INFO: [HLS 200-1510] Running: add_files -tb /home/akselmo/Documents/GitHub/EmbeddedFinalAssignment/VitisFiles/hls/geometry_features/tb_geometry_features.cpp 
+INFO: [HLS 200-10] Adding test bench file '/home/akselmo/Documents/GitHub/EmbeddedFinalAssignment/VitisFiles/hls/geometry_features/tb_geometry_features.cpp' to the project
+INFO: [HLS 200-1510] Running: open_solution -reset solution1 -flow_target vivado 
+INFO: [HLS 200-10] Creating and opening solution '/home/akselmo/Documents/GitHub/EmbeddedFinalAssignment/Vivado/hls/geometry_features/geometry_features/solution1'.
+INFO: [HLS 200-10] Cleaning up the solution database.
+INFO: [HLS 200-1505] Using flow_target 'vivado'
+Resolution: For help on HLS 200-1505 see docs.amd.com/access/sources/dita/topic?Doc_Version=2025.2%20English&url=ug1448-hls-guidance&resourceid=200-1505.html
+INFO: [HLS 200-1510] Running: set_part xc7z020clg400-1 
+INFO: [HLS 200-1611] Setting target device to 'xc7z020-clg400-1'
+INFO: [HLS 200-1510] Running: create_clock -period 8 -name default 
+INFO: [SYN 201-201] Setting up clock 'default' with a period of 8ns.
+INFO: [HLS 200-1510] Running: config_rtl -reset state -reset_level high 
+INFO: [HLS 200-1510] Running: csim_design -argv "/home/akselmo/Documents/GitHub/EmbeddedFinalAssignment/VitisFiles/hls/geometry_features/test_data/features_in.txt" "/home/akselmo/Documents/GitHub/EmbeddedFinalAssignment/VitisFiles/hls/geometry_features/test_data/features_expected.txt" 
+INFO: [SIM 211-2] *************** CSIM start ***************
+INFO: [HLS 200-2191] C-Simulation will use clang-16 as the compiler
+INFO: [HLS 200-2036] Building debug C Simulation binaries
+   Compiling ../../../../../../../VitisFiles/hls/geometry_features/tb_geometry_features.cpp in debug mode
+   Compiling ../../../../../../../VitisFiles/hls/geometry_features/geometry_features.cpp in debug mode
+   Generating csim.exe
+PASS: 72 windows, 0 differ
+INFO [HLS SIM]: The maximum depth reached by any hls::stream() instance in the design is 147
+INFO: [SIM 211-1] CSim done with 0 errors.
+INFO: [SIM 211-3] *************** CSIM finish ***************
+INFO: [HLS 200-2161] Finished Command csim_design Elapsed time: 00:00:03; Allocated memory: 0.000 MB.
+INFO: [HLS 200-1510] Running: csynth_design 
+INFO: [HLS 200-111] Finished File checks and directory preparation: CPU user time: 0.69 seconds. CPU system time: 0.08 seconds. Elapsed time: 0.77 seconds; current allocated memory: 246.758 MB.
+INFO: [HLS 200-2191] C-Synthesis will use clang-16 as the compiler
+INFO: [HLS 200-10] Analyzing design file '/home/akselmo/Documents/GitHub/EmbeddedFinalAssignment/VitisFiles/hls/geometry_features/geometry_features.cpp' ... 
+INFO: [HLS 200-111] Finished Source Code Analysis and Preprocessing: CPU user time: 4.91 seconds. CPU system time: 0.46 seconds. Elapsed time: 5.37 seconds; current allocated memory: 249.906 MB.
+INFO: [HLS 200-777] Using interface defaults for 'Vivado' flow target.
+INFO: [HLS 200-1995] There were 33,620 instructions in the design after the 'Compile/Link' phase of compilation. See the Design Size Report for more details (/home/akselmo/Documents/GitHub/EmbeddedFinalAssignment/Vivado/hls/geometry_features/geometry_features/solution1/syn/report/csynth_design_size.rpt:2)
+INFO: [HLS 200-1995] There were 3,086 instructions in the design after the 'Unroll/Inline (step 1)' phase of compilation. See the Design Size Report for more details (/home/akselmo/Documents/GitHub/EmbeddedFinalAssignment/Vivado/hls/geometry_features/geometry_features/solution1/syn/report/csynth_design_size.rpt:2)
+INFO: [HLS 200-1995] There were 2,550 instructions in the design after the 'Unroll/Inline (step 2)' phase of compilation. See the Design Size Report for more details (/home/akselmo/Documents/GitHub/EmbeddedFinalAssignment/Vivado/hls/geometry_features/geometry_features/solution1/syn/report/csynth_design_size.rpt:2)
+INFO: [HLS 200-1995] There were 2,472 instructions in the design after the 'Unroll/Inline (step 3)' phase of compilation. See the Design Size Report for more details (/home/akselmo/Documents/GitHub/EmbeddedFinalAssignment/Vivado/hls/geometry_features/geometry_features/solution1/syn/report/csynth_design_size.rpt:2)
+INFO: [HLS 200-1995] There were 2,454 instructions in the design after the 'Unroll/Inline (step 4)' phase of compilation. See the Design Size Report for more details (/home/akselmo/Documents/GitHub/EmbeddedFinalAssignment/Vivado/hls/geometry_features/geometry_features/solution1/syn/report/csynth_design_size.rpt:2)
+INFO: [HLS 200-1995] There were 2,445 instructions in the design after the 'Array/Struct (step 1)' phase of compilation. See the Design Size Report for more details (/home/akselmo/Documents/GitHub/EmbeddedFinalAssignment/Vivado/hls/geometry_features/geometry_features/solution1/syn/report/csynth_design_size.rpt:2)
+INFO: [HLS 200-1995] There were 2,445 instructions in the design after the 'Array/Struct (step 2)' phase of compilation. See the Design Size Report for more details (/home/akselmo/Documents/GitHub/EmbeddedFinalAssignment/Vivado/hls/geometry_features/geometry_features/solution1/syn/report/csynth_design_size.rpt:2)
+INFO: [HLS 200-1995] There were 2,445 instructions in the design after the 'Array/Struct (step 3)' phase of compilation. See the Design Size Report for more details (/home/akselmo/Documents/GitHub/EmbeddedFinalAssignment/Vivado/hls/geometry_features/geometry_features/solution1/syn/report/csynth_design_size.rpt:2)
+INFO: [HLS 200-1995] There were 2,445 instructions in the design after the 'Array/Struct (step 4)' phase of compilation. See the Design Size Report for more details (/home/akselmo/Documents/GitHub/EmbeddedFinalAssignment/Vivado/hls/geometry_features/geometry_features/solution1/syn/report/csynth_design_size.rpt:2)
+INFO: [HLS 200-1995] There were 2,449 instructions in the design after the 'Array/Struct (step 5)' phase of compilation. See the Design Size Report for more details (/home/akselmo/Documents/GitHub/EmbeddedFinalAssignment/Vivado/hls/geometry_features/geometry_features/solution1/syn/report/csynth_design_size.rpt:2)
+INFO: [HLS 200-1995] There were 2,449 instructions in the design after the 'Performance (step 1)' phase of compilation. See the Design Size Report for more details (/home/akselmo/Documents/GitHub/EmbeddedFinalAssignment/Vivado/hls/geometry_features/geometry_features/solution1/syn/report/csynth_design_size.rpt:2)
+INFO: [HLS 200-1995] There were 2,445 instructions in the design after the 'Performance (step 2)' phase of compilation. See the Design Size Report for more details (/home/akselmo/Documents/GitHub/EmbeddedFinalAssignment/Vivado/hls/geometry_features/geometry_features/solution1/syn/report/csynth_design_size.rpt:2)
+INFO: [HLS 200-1995] There were 2,466 instructions in the design after the 'Performance (step 3)' phase of compilation. See the Design Size Report for more details (/home/akselmo/Documents/GitHub/EmbeddedFinalAssignment/Vivado/hls/geometry_features/geometry_features/solution1/syn/report/csynth_design_size.rpt:2)
+INFO: [HLS 200-1995] There were 2,430 instructions in the design after the 'Performance (step 4)' phase of compilation. See the Design Size Report for more details (/home/akselmo/Documents/GitHub/EmbeddedFinalAssignment/Vivado/hls/geometry_features/geometry_features/solution1/syn/report/csynth_design_size.rpt:2)
+INFO: [HLS 200-1995] There were 2,435 instructions in the design after the 'HW Transforms (step 1)' phase of compilation. See the Design Size Report for more details (/home/akselmo/Documents/GitHub/EmbeddedFinalAssignment/Vivado/hls/geometry_features/geometry_features/solution1/syn/report/csynth_design_size.rpt:2)
+INFO: [HLS 200-1995] There were 2,451 instructions in the design after the 'HW Transforms (step 2)' phase of compilation. See the Design Size Report for more details (/home/akselmo/Documents/GitHub/EmbeddedFinalAssignment/Vivado/hls/geometry_features/geometry_features/solution1/syn/report/csynth_design_size.rpt:2)
+INFO: [HLS 214-131] Inlining function 'multiply_long(ap_int<25>, ap_int<35>)' into 'ap_uint<27> square_root<34, 7>(ap_uint<34>)' (VitisFiles/hls/geometry_features/geometry_features.cpp:80:27)
+INFO: [HLS 214-131] Inlining function 'ap_uint<24> mantissa<34>(ap_uint<34>, int&)' into 'ap_uint<27> square_root<34, 7>(ap_uint<34>)' (VitisFiles/hls/geometry_features/geometry_features.cpp:79:40)
+INFO: [HLS 214-131] Inlining function 'lookup(ap_uint<2>, ap_uint<25>)' into 'ap_uint<27> square_root<34, 7>(ap_uint<34>)' (VitisFiles/hls/geometry_features/geometry_features.cpp:79:21)
+INFO: [HLS 214-131] Inlining function 'ap_uint<24> mantissa<25>(ap_uint<25>, int&)' into 'ap_uint<18> reciprocal<25>(ap_uint<25>, int&)' (VitisFiles/hls/geometry_features/geometry_features.cpp:90:27)
+INFO: [HLS 214-131] Inlining function 'lookup(ap_uint<2>, ap_uint<25>)' into 'ap_uint<18> reciprocal<25>(ap_uint<25>, int&)' (VitisFiles/hls/geometry_features/geometry_features.cpp:92:13)
+INFO: [HLS 214-131] Inlining function 'multiply_long(ap_int<25>, ap_int<35>)' into 'rotation_increment(ap_int<16> const*, ap_int<16> const*, ap_uint<14>&, ap_int<18>*)' (VitisFiles/hls/geometry_features/geometry_features.cpp:124:43)
+INFO: [HLS 214-131] Inlining function 'ap_uint<18> reciprocal<25>(ap_uint<25>, int&)' into 'rotation_increment(ap_int<16> const*, ap_int<16> const*, ap_uint<14>&, ap_int<18>*)' (VitisFiles/hls/geometry_features/geometry_features.cpp:122:43)
+INFO: [HLS 214-131] Inlining function 'lookup(ap_uint<2>, ap_uint<25>)' into 'rotation_increment(ap_int<16> const*, ap_int<16> const*, ap_uint<14>&, ap_int<18>*)' (VitisFiles/hls/geometry_features/geometry_features.cpp:120:36)
+INFO: [HLS 214-131] Inlining function 'ap_uint<27> square_root<34, 7>(ap_uint<34>)' into 'rotation_increment(ap_int<16> const*, ap_int<16> const*, ap_uint<14>&, ap_int<18>*)' (VitisFiles/hls/geometry_features/geometry_features.cpp:116:39)
+INFO: [HLS 214-131] Inlining function 'multiply_long(ap_int<25>, ap_int<35>)' into 'advance_quaternion(ap_int<25>&, ap_int<25>*, ap_uint<14>, ap_int<18> const*)' (VitisFiles/hls/geometry_features/geometry_features.cpp:150:38)
+INFO: [HLS 214-131] Inlining function 'rotate_acceleration(ap_int<25>, ap_int<25> const*, ap_int<13> const*, ap_int<24>*)' into 'integrate_window(hls::stream<ap_uint<96>, 0>&, ap_int<41> (*) [3], ap_int<33>*)' (VitisFiles/hls/geometry_features/geometry_features.cpp:213:13)
+INFO: [HLS 214-131] Inlining function 'advance_quaternion(ap_int<25>&, ap_int<25>*, ap_uint<14>, ap_int<18> const*)' into 'integrate_window(hls::stream<ap_uint<96>, 0>&, ap_int<41> (*) [3], ap_int<33>*)' (VitisFiles/hls/geometry_features/geometry_features.cpp:212:13)
+INFO: [HLS 214-131] Inlining function 'rotation_increment(ap_int<16> const*, ap_int<16> const*, ap_uint<14>&, ap_int<18>*)' into 'integrate_window(hls::stream<ap_uint<96>, 0>&, ap_int<41> (*) [3], ap_int<33>*)' (VitisFiles/hls/geometry_features/geometry_features.cpp:211:13)
+INFO: [HLS 214-131] Inlining function 'multiply_long(ap_int<25>, ap_int<35>)' into 'correct_endpoint(ap_int<41> const (*) [3], ap_int<33> const*, ap_int<23> (*) [3])' (VitisFiles/hls/geometry_features/geometry_features.cpp:242:39)
+INFO: [HLS 214-131] Inlining function 'multiply_long(ap_int<25>, ap_int<35>)' into 'ap_uint<27> square_root<48, 2>(ap_uint<48>)' (VitisFiles/hls/geometry_features/geometry_features.cpp:80:27)
+INFO: [HLS 214-131] Inlining function 'ap_uint<24> mantissa<48>(ap_uint<48>, int&)' into 'ap_uint<27> square_root<48, 2>(ap_uint<48>)' (VitisFiles/hls/geometry_features/geometry_features.cpp:79:40)
+INFO: [HLS 214-131] Inlining function 'lookup(ap_uint<2>, ap_uint<25>)' into 'ap_uint<27> square_root<48, 2>(ap_uint<48>)' (VitisFiles/hls/geometry_features/geometry_features.cpp:79:21)
+INFO: [HLS 214-131] Inlining function 'ap_uint<27> square_root<48, 2>(ap_uint<48>)' into 'arc_lengths(ap_int<23> const (*) [3], ap_uint<27>*, ap_uint<25>*)' (VitisFiles/hls/geometry_features/geometry_features.cpp:269:44)
+INFO: [HLS 214-131] Inlining function 'multiply_long(ap_int<25>, ap_int<35>)' into 'arc_lengths(ap_int<23> const (*) [3], ap_uint<27>*, ap_uint<25>*)' (VitisFiles/hls/geometry_features/geometry_features.cpp:267:31)
+INFO: [HLS 214-131] Inlining function 'ap_uint<24> mantissa<27>(ap_uint<27>, int&)' into 'ap_uint<18> reciprocal<27>(ap_uint<27>, int&)' (VitisFiles/hls/geometry_features/geometry_features.cpp:90:27)
+INFO: [HLS 214-131] Inlining function 'lookup(ap_uint<2>, ap_uint<25>)' into 'ap_uint<18> reciprocal<27>(ap_uint<27>, int&)' (VitisFiles/hls/geometry_features/geometry_features.cpp:92:13)
+INFO: [HLS 214-131] Inlining function 'multiply_long(ap_int<25>, ap_int<35>)' into 'resample(ap_int<23> const (*) [3], ap_uint<27> const*, ap_uint<25> const*, ap_int<23> (*) [3])' (VitisFiles/hls/geometry_features/geometry_features.cpp:302:26)
+INFO: [HLS 214-131] Inlining function 'ap_uint<18> reciprocal<27>(ap_uint<27>, int&)' into 'resample(ap_int<23> const (*) [3], ap_uint<27> const*, ap_uint<25> const*, ap_int<23> (*) [3])' (VitisFiles/hls/geometry_features/geometry_features.cpp:301:45)
+INFO: [HLS 214-131] Inlining function 'multiply_long(ap_int<25>, ap_int<35>)' into 'normalise_points(ap_int<23> const (*) [3], ap_uint<25>, ap_int<17> (*) [3])' (VitisFiles/hls/geometry_features/geometry_features.cpp:325:50)
+INFO: [HLS 214-131] Inlining function 'ap_uint<18> reciprocal<25>(ap_uint<25>, int&)' into 'normalise_points(ap_int<23> const (*) [3], ap_uint<25>, ap_int<17> (*) [3])' (VitisFiles/hls/geometry_features/geometry_features.cpp:321:40)
+INFO: [HLS 214-291] Loop 'VITIS_LOOP_198_3' is marked as complete unroll implied by the pipeline pragma (VitisFiles/hls/geometry_features/geometry_features.cpp:198:27)
+INFO: [HLS 214-291] Loop 'VITIS_LOOP_106_1' is marked as complete unroll implied by the pipeline pragma (VitisFiles/hls/geometry_features/geometry_features.cpp:106:23)
+INFO: [HLS 214-291] Loop 'VITIS_LOOP_114_2' is marked as complete unroll implied by the pipeline pragma (VitisFiles/hls/geometry_features/geometry_features.cpp:114:23)
+INFO: [HLS 214-291] Loop 'VITIS_LOOP_126_3' is marked as complete unroll implied by the pipeline pragma (VitisFiles/hls/geometry_features/geometry_features.cpp:126:27)
+INFO: [HLS 214-291] Loop 'VITIS_LOOP_139_1' is marked as complete unroll implied by the pipeline pragma (VitisFiles/hls/geometry_features/geometry_features.cpp:139:23)
+INFO: [HLS 214-291] Loop 'VITIS_LOOP_141_2' is marked as complete unroll implied by the pipeline pragma (VitisFiles/hls/geometry_features/geometry_features.cpp:141:23)
+INFO: [HLS 214-291] Loop 'VITIS_LOOP_150_3' is marked as complete unroll implied by the pipeline pragma (VitisFiles/hls/geometry_features/geometry_features.cpp:150:23)
+INFO: [HLS 214-291] Loop 'VITIS_LOOP_153_4' is marked as complete unroll implied by the pipeline pragma (VitisFiles/hls/geometry_features/geometry_features.cpp:153:23)
+INFO: [HLS 214-291] Loop 'VITIS_LOOP_163_1' is marked as complete unroll implied by the pipeline pragma (VitisFiles/hls/geometry_features/geometry_features.cpp:163:23)
+INFO: [HLS 214-291] Loop 'VITIS_LOOP_164_2' is marked as complete unroll implied by the pipeline pragma (VitisFiles/hls/geometry_features/geometry_features.cpp:164:23)
+INFO: [HLS 214-291] Loop 'VITIS_LOOP_168_3' is marked as complete unroll implied by the pipeline pragma (VitisFiles/hls/geometry_features/geometry_features.cpp:168:23)
+INFO: [HLS 214-291] Loop 'VITIS_LOOP_207_4' is marked as complete unroll implied by the pipeline pragma (VitisFiles/hls/geometry_features/geometry_features.cpp:207:31)
+INFO: [HLS 214-291] Loop 'VITIS_LOOP_217_5' is marked as complete unroll implied by the pipeline pragma (VitisFiles/hls/geometry_features/geometry_features.cpp:217:27)
+INFO: [HLS 214-291] Loop 'VITIS_LOOP_226_6' is marked as complete unroll implied by the pipeline pragma (VitisFiles/hls/geometry_features/geometry_features.cpp:226:68)
+INFO: [HLS 214-186] Unrolling loop 'VITIS_LOOP_198_3' (VitisFiles/hls/geometry_features/geometry_features.cpp:198:27) in function 'integrate_window' completely with a factor of 3 (VitisFiles/hls/geometry_features/geometry_features.cpp:182:0)
+WARNING: [HLS 214-189] Pipeline directive for loop 'VITIS_LOOP_198_3' (VitisFiles/hls/geometry_features/geometry_features.cpp:198:27) in function 'integrate_window' has been removed because the loop is unrolled completely (VitisFiles/hls/geometry_features/geometry_features.cpp:198:1)
+INFO: [HLS 214-186] Unrolling loop 'VITIS_LOOP_106_1' (VitisFiles/hls/geometry_features/geometry_features.cpp:106:23) in function 'integrate_window' completely with a factor of 3 (VitisFiles/hls/geometry_features/geometry_features.cpp:182:0)
+WARNING: [HLS 214-189] Pipeline directive for loop 'VITIS_LOOP_106_1' (VitisFiles/hls/geometry_features/geometry_features.cpp:106:23) in function 'integrate_window' has been removed because the loop is unrolled completely (VitisFiles/hls/geometry_features/geometry_features.cpp:106:1)
+INFO: [HLS 214-186] Unrolling loop 'VITIS_LOOP_114_2' (VitisFiles/hls/geometry_features/geometry_features.cpp:114:23) in function 'integrate_window' completely with a factor of 3 (VitisFiles/hls/geometry_features/geometry_features.cpp:182:0)
+WARNING: [HLS 214-189] Pipeline directive for loop 'VITIS_LOOP_114_2' (VitisFiles/hls/geometry_features/geometry_features.cpp:114:23) in function 'integrate_window' has been removed because the loop is unrolled completely (VitisFiles/hls/geometry_features/geometry_features.cpp:114:1)
+INFO: [HLS 214-186] Unrolling loop 'VITIS_LOOP_126_3' (VitisFiles/hls/geometry_features/geometry_features.cpp:126:27) in function 'integrate_window' completely with a factor of 3 (VitisFiles/hls/geometry_features/geometry_features.cpp:182:0)
+WARNING: [HLS 214-189] Pipeline directive for loop 'VITIS_LOOP_126_3' (VitisFiles/hls/geometry_features/geometry_features.cpp:126:27) in function 'integrate_window' has been removed because the loop is unrolled completely (VitisFiles/hls/geometry_features/geometry_features.cpp:126:1)
+INFO: [HLS 214-186] Unrolling loop 'VITIS_LOOP_139_1' (VitisFiles/hls/geometry_features/geometry_features.cpp:139:23) in function 'integrate_window' completely with a factor of 3 (VitisFiles/hls/geometry_features/geometry_features.cpp:182:0)
+WARNING: [HLS 214-189] Pipeline directive for loop 'VITIS_LOOP_139_1' (VitisFiles/hls/geometry_features/geometry_features.cpp:139:23) in function 'integrate_window' has been removed because the loop is unrolled completely (VitisFiles/hls/geometry_features/geometry_features.cpp:139:1)
+INFO: [HLS 214-186] Unrolling loop 'VITIS_LOOP_141_2' (VitisFiles/hls/geometry_features/geometry_features.cpp:141:23) in function 'integrate_window' completely with a factor of 3 (VitisFiles/hls/geometry_features/geometry_features.cpp:182:0)
+WARNING: [HLS 214-189] Pipeline directive for loop 'VITIS_LOOP_141_2' (VitisFiles/hls/geometry_features/geometry_features.cpp:141:23) in function 'integrate_window' has been removed because the loop is unrolled completely (VitisFiles/hls/geometry_features/geometry_features.cpp:141:1)
+INFO: [HLS 214-186] Unrolling loop 'VITIS_LOOP_150_3' (VitisFiles/hls/geometry_features/geometry_features.cpp:150:23) in function 'integrate_window' completely with a factor of 3 (VitisFiles/hls/geometry_features/geometry_features.cpp:182:0)
+WARNING: [HLS 214-189] Pipeline directive for loop 'VITIS_LOOP_150_3' (VitisFiles/hls/geometry_features/geometry_features.cpp:150:23) in function 'integrate_window' has been removed because the loop is unrolled completely (VitisFiles/hls/geometry_features/geometry_features.cpp:150:1)
+INFO: [HLS 214-186] Unrolling loop 'VITIS_LOOP_153_4' (VitisFiles/hls/geometry_features/geometry_features.cpp:153:23) in function 'integrate_window' completely with a factor of 3 (VitisFiles/hls/geometry_features/geometry_features.cpp:182:0)
+WARNING: [HLS 214-189] Pipeline directive for loop 'VITIS_LOOP_153_4' (VitisFiles/hls/geometry_features/geometry_features.cpp:153:23) in function 'integrate_window' has been removed because the loop is unrolled completely (VitisFiles/hls/geometry_features/geometry_features.cpp:153:1)
+INFO: [HLS 214-186] Unrolling loop 'VITIS_LOOP_163_1' (VitisFiles/hls/geometry_features/geometry_features.cpp:163:23) in function 'integrate_window' completely with a factor of 3 (VitisFiles/hls/geometry_features/geometry_features.cpp:182:0)
+WARNING: [HLS 214-189] Pipeline directive for loop 'VITIS_LOOP_163_1' (VitisFiles/hls/geometry_features/geometry_features.cpp:163:23) in function 'integrate_window' has been removed because the loop is unrolled completely (VitisFiles/hls/geometry_features/geometry_features.cpp:163:1)
+INFO: [HLS 214-186] Unrolling loop 'VITIS_LOOP_164_2' (VitisFiles/hls/geometry_features/geometry_features.cpp:164:23) in function 'integrate_window' completely with a factor of 3 (VitisFiles/hls/geometry_features/geometry_features.cpp:182:0)
+WARNING: [HLS 214-189] Pipeline directive for loop 'VITIS_LOOP_164_2' (VitisFiles/hls/geometry_features/geometry_features.cpp:164:23) in function 'integrate_window' has been removed because the loop is unrolled completely (VitisFiles/hls/geometry_features/geometry_features.cpp:164:1)
+INFO: [HLS 214-186] Unrolling loop 'VITIS_LOOP_168_3' (VitisFiles/hls/geometry_features/geometry_features.cpp:168:23) in function 'integrate_window' completely with a factor of 3 (VitisFiles/hls/geometry_features/geometry_features.cpp:182:0)
+WARNING: [HLS 214-189] Pipeline directive for loop 'VITIS_LOOP_168_3' (VitisFiles/hls/geometry_features/geometry_features.cpp:168:23) in function 'integrate_window' has been removed because the loop is unrolled completely (VitisFiles/hls/geometry_features/geometry_features.cpp:168:1)
+INFO: [HLS 214-186] Unrolling loop 'VITIS_LOOP_207_4' (VitisFiles/hls/geometry_features/geometry_features.cpp:207:31) in function 'integrate_window' completely with a factor of 3 (VitisFiles/hls/geometry_features/geometry_features.cpp:182:0)
+WARNING: [HLS 214-189] Pipeline directive for loop 'VITIS_LOOP_207_4' (VitisFiles/hls/geometry_features/geometry_features.cpp:207:31) in function 'integrate_window' has been removed because the loop is unrolled completely (VitisFiles/hls/geometry_features/geometry_features.cpp:207:1)
+INFO: [HLS 214-186] Unrolling loop 'VITIS_LOOP_217_5' (VitisFiles/hls/geometry_features/geometry_features.cpp:217:27) in function 'integrate_window' completely with a factor of 3 (VitisFiles/hls/geometry_features/geometry_features.cpp:182:0)
+WARNING: [HLS 214-189] Pipeline directive for loop 'VITIS_LOOP_217_5' (VitisFiles/hls/geometry_features/geometry_features.cpp:217:27) in function 'integrate_window' has been removed because the loop is unrolled completely (VitisFiles/hls/geometry_features/geometry_features.cpp:217:1)
+INFO: [HLS 214-186] Unrolling loop 'VITIS_LOOP_226_6' (VitisFiles/hls/geometry_features/geometry_features.cpp:226:68) in function 'integrate_window' completely with a factor of 3 (VitisFiles/hls/geometry_features/geometry_features.cpp:182:0)
+WARNING: [HLS 214-189] Pipeline directive for loop 'VITIS_LOOP_226_6' (VitisFiles/hls/geometry_features/geometry_features.cpp:226:68) in function 'integrate_window' has been removed because the loop is unrolled completely (VitisFiles/hls/geometry_features/geometry_features.cpp:226:1)
+INFO: [HLS 214-376] Pipelining loop< VITIS_LOOP_296_3> at VitisFiles/hls/geometry_features/geometry_features.cpp:296:27 due to pipeline_loops threshold
+INFO: [HLS 214-421] Partitioning small array 'velocity_sum' due to array size. (VitisFiles/hls/geometry_features/geometry_features.cpp:369:16)
+INFO: [HLS 214-421] Partitioning small array 'world' due to array size. (VitisFiles/hls/geometry_features/geometry_features.cpp:205:20)
+INFO: [HLS 214-421] Partitioning small array 'increment_vector' due to array size. (VitisFiles/hls/geometry_features/geometry_features.cpp:210:24)
+INFO: [HLS 214-248] Applying array_partition to 'world': Complete partitioning on dimension 1. (VitisFiles/hls/geometry_features/geometry_features.cpp:205:20)
+INFO: [HLS 214-248] Applying array_partition to 'increment_vector': Complete partitioning on dimension 1. (VitisFiles/hls/geometry_features/geometry_features.cpp:210:24)
+INFO: [HLS 214-248] Applying array_partition to 'velocity_sum': Complete partitioning on dimension 1. (VitisFiles/hls/geometry_features/geometry_features.cpp:369:16)
+INFO: [HLS 200-111] Finished Compiling Optimization and Transform: CPU user time: 3.59 seconds. CPU system time: 0.38 seconds. Elapsed time: 7.21 seconds; current allocated memory: 261.965 MB.
+INFO: [HLS 200-111] Finished Checking Pragmas: CPU user time: 0 seconds. CPU system time: 0 seconds. Elapsed time: 0 seconds; current allocated memory: 261.965 MB.
+INFO: [HLS 200-10] Starting code transformations ...
+INFO: [HLS 200-111] Finished Standard Transforms: CPU user time: 0.05 seconds. CPU system time: 0 seconds. Elapsed time: 0.04 seconds; current allocated memory: 264.832 MB.
+INFO: [HLS 200-10] Checking synthesizability ...
+INFO: [HLS 200-111] Finished Checking Synthesizability: CPU user time: 0.06 seconds. CPU system time: 0 seconds. Elapsed time: 0.07 seconds; current allocated memory: 268.461 MB.
+INFO: [XFORM 203-401] Performing if-conversion on hyperblock from (VitisFiles/hls/geometry_features/geometry_features.cpp:79:17) to (VitisFiles/hls/geometry_features/geometry_features.cpp:127:5) in function 'integrate_window'... converting 7 basic blocks.
+INFO: [XFORM 203-11] Balancing expressions in function 'integrate_window' (VitisFiles/hls/geometry_features/geometry_features.cpp:38:116)...7 expression(s) balanced.
+INFO: [HLS 200-111] Finished Loop, function and other optimizations: CPU user time: 0.24 seconds. CPU system time: 0.01 seconds. Elapsed time: 0.25 seconds; current allocated memory: 293.578 MB.
+INFO: [HLS 200-2061] Successfully converted nested loops 'VITIS_LOOP_340_2'(VitisFiles/hls/geometry_features/geometry_features.cpp:340:100) and 'VITIS_LOOP_344_3'(VitisFiles/hls/geometry_features/geometry_features.cpp:344:27) in function 'write_features' into perfectly nested loops.
+INFO: [HLS 200-2061] Successfully converted nested loops 'VITIS_LOOP_340_1'(VitisFiles/hls/geometry_features/geometry_features.cpp:340:23) and 'VITIS_LOOP_340_2'(VitisFiles/hls/geometry_features/geometry_features.cpp:340:100) in function 'write_features' into perfectly nested loops.
+INFO: [HLS 200-2061] Successfully converted nested loops 'VITIS_LOOP_322_1'(VitisFiles/hls/geometry_features/geometry_features.cpp:322:23) and 'VITIS_LOOP_324_2'(VitisFiles/hls/geometry_features/geometry_features.cpp:324:27) in function 'normalise_points' into perfectly nested loops.
+INFO: [HLS 200-2061] Successfully converted nested loops 'VITIS_LOOP_239_1'(VitisFiles/hls/geometry_features/geometry_features.cpp:239:23) and 'VITIS_LOOP_241_2'(VitisFiles/hls/geometry_features/geometry_features.cpp:241:27) in function 'correct_endpoint' into perfectly nested loops.
+INFO: [XFORM 203-541] Flattening a loop nest 'VITIS_LOOP_340_2' (VitisFiles/hls/geometry_features/geometry_features.cpp:340:100) in function 'write_features'.
+INFO: [XFORM 203-541] Flattening a loop nest 'VITIS_LOOP_322_1' (VitisFiles/hls/geometry_features/geometry_features.cpp:322:23) in function 'normalise_points'.
+INFO: [XFORM 203-541] Flattening a loop nest 'VITIS_LOOP_239_1' (VitisFiles/hls/geometry_features/geometry_features.cpp:239:23) in function 'correct_endpoint'.
+INFO: [HLS 200-111] Finished Architecture Synthesis: CPU user time: 0.26 seconds. CPU system time: 0.03 seconds. Elapsed time: 0.29 seconds; current allocated memory: 432.457 MB.
+INFO: [HLS 200-10] Starting hardware synthesis ...
+INFO: [HLS 200-10] Synthesizing 'geometry_features' ...
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [HLS 200-42] -- Implementing module 'integrate_window_Pipeline_VITIS_LOOP_190_1' 
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [SCHED 204-11] Starting scheduling ...
+INFO: [SCHED 204-61] Pipelining loop 'VITIS_LOOP_190_1'.
+INFO: [HLS 200-1470] Pipelining result : Target II = 1, Final II = 1, Depth = 1, loop 'VITIS_LOOP_190_1'
+INFO: [SCHED 204-11] Finished scheduling.
+INFO: [HLS 200-111] Finished Scheduling: CPU user time: 0.03 seconds. CPU system time: 0.02 seconds. Elapsed time: 0.05 seconds; current allocated memory: 433.840 MB.
+INFO: [BIND 205-100] Starting micro-architecture generation ...
+INFO: [BIND 205-101] Performing variable lifetime analysis.
+INFO: [BIND 205-101] Exploring resource sharing.
+INFO: [BIND 205-101] Binding ...
+INFO: [BIND 205-100] Finished micro-architecture generation.
+INFO: [HLS 200-111] Finished Binding: CPU user time: 0 seconds. CPU system time: 0 seconds. Elapsed time: 0 seconds; current allocated memory: 433.840 MB.
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [HLS 200-42] -- Implementing module 'multiply' 
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [SCHED 204-11] Starting scheduling ...
+INFO: [SCHED 204-61] Pipelining function 'multiply'.
+INFO: [HLS 200-1470] Pipelining result : Target II = 1, Final II = 1, Depth = 4, function 'multiply'
+INFO: [SCHED 204-11] Finished scheduling.
+INFO: [HLS 200-111] Finished Scheduling: CPU user time: 0.01 seconds. CPU system time: 0.01 seconds. Elapsed time: 0.01 seconds; current allocated memory: 433.898 MB.
+INFO: [BIND 205-100] Starting micro-architecture generation ...
+INFO: [BIND 205-101] Performing variable lifetime analysis.
+INFO: [BIND 205-101] Exploring resource sharing.
+INFO: [BIND 205-101] Binding ...
+INFO: [BIND 205-100] Finished micro-architecture generation.
+INFO: [HLS 200-111] Finished Binding: CPU user time: 0.01 seconds. CPU system time: 0 seconds. Elapsed time: 0.01 seconds; current allocated memory: 433.898 MB.
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [HLS 200-42] -- Implementing module 'table_entries' 
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [SCHED 204-11] Starting scheduling ...
+INFO: [SCHED 204-61] Pipelining function 'table_entries'.
+INFO: [HLS 200-1470] Pipelining result : Target II = 16, Final II = 3, Depth = 3, function 'table_entries'
+INFO: [SCHED 204-11] Finished scheduling.
+INFO: [HLS 200-111] Finished Scheduling: CPU user time: 0.01 seconds. CPU system time: 0 seconds. Elapsed time: 0.01 seconds; current allocated memory: 434.090 MB.
+INFO: [BIND 205-100] Starting micro-architecture generation ...
+INFO: [BIND 205-101] Performing variable lifetime analysis.
+INFO: [BIND 205-101] Exploring resource sharing.
+INFO: [BIND 205-101] Binding ...
+INFO: [BIND 205-100] Finished micro-architecture generation.
+INFO: [HLS 200-111] Finished Binding: CPU user time: 0 seconds. CPU system time: 0 seconds. Elapsed time: 0.01 seconds; current allocated memory: 434.090 MB.
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [HLS 200-42] -- Implementing module 'integrate_window_Pipeline_VITIS_LOOP_192_2' 
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [SCHED 204-11] Starting scheduling ...
+INFO: [SCHED 204-61] Pipelining loop 'VITIS_LOOP_192_2'.
+WARNING: [HLS 200-448] Lower bound of II is 2 due to multiple 'store' operation ('kept_addr_write_ln226', VitisFiles/hls/geometry_features/geometry_features.cpp:226) of variable 'p_0_0_083_load_1', VitisFiles/hls/geometry_features/geometry_features.cpp:226 41 bit on array 'kept', 'store' operation ('kept_addr_1_write_ln226', VitisFiles/hls/geometry_features/geometry_features.cpp:226) of variable 'p_0_0_0_185_load_1', VitisFiles/hls/geometry_features/geometry_features.cpp:226 41 bit on array 'kept', 'store' operation ('kept_addr_2_write_ln226', VitisFiles/hls/geometry_features/geometry_features.cpp:226) of variable 'p_0_0_0_287_load_1', VitisFiles/hls/geometry_features/geometry_features.cpp:226 41 bit on array 'kept' accessing core:RAM:kept
+INFO: [HLS 200-1470] Pipelining result : Target II = 64, Final II = 64, Depth = 127, loop 'VITIS_LOOP_192_2'
+INFO: [SCHED 204-11] Finished scheduling.
+INFO: [HLS 200-111] Finished Scheduling: CPU user time: 0.23 seconds. CPU system time: 0 seconds. Elapsed time: 0.23 seconds; current allocated memory: 440.336 MB.
+INFO: [BIND 205-100] Starting micro-architecture generation ...
+INFO: [BIND 205-101] Performing variable lifetime analysis.
+INFO: [BIND 205-101] Exploring resource sharing.
+INFO: [BIND 205-101] Binding ...
+INFO: [BIND 205-100] Finished micro-architecture generation.
+INFO: [HLS 200-111] Finished Binding: CPU user time: 0.07 seconds. CPU system time: 0 seconds. Elapsed time: 0.08 seconds; current allocated memory: 440.336 MB.
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [HLS 200-42] -- Implementing module 'integrate_window' 
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [SCHED 204-11] Starting scheduling ...
+INFO: [SCHED 204-11] Finished scheduling.
+INFO: [HLS 200-111] Finished Scheduling: CPU user time: 0.03 seconds. CPU system time: 0 seconds. Elapsed time: 0.04 seconds; current allocated memory: 440.336 MB.
+INFO: [BIND 205-100] Starting micro-architecture generation ...
+INFO: [BIND 205-101] Performing variable lifetime analysis.
+INFO: [BIND 205-101] Exploring resource sharing.
+INFO: [BIND 205-101] Binding ...
+INFO: [BIND 205-100] Finished micro-architecture generation.
+INFO: [HLS 200-111] Finished Binding: CPU user time: 0.01 seconds. CPU system time: 0 seconds. Elapsed time: 0.01 seconds; current allocated memory: 440.336 MB.
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [HLS 200-42] -- Implementing module 'correct_endpoint' 
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [SCHED 204-11] Starting scheduling ...
+INFO: [SCHED 204-61] Pipelining loop 'VITIS_LOOP_239_1_VITIS_LOOP_241_2'.
+WARNING: [HLS 200-882] User specified resource constraint cannot be honored function 'multiply' (II = 1)..
+Resolution: For help on HLS 200-882 see docs.amd.com/access/sources/dita/topic?Doc_Version=2025.2%20English&url=ug1448-hls-guidance&resourceid=200-882.html
+INFO: [HLS 200-1470] Pipelining result : Target II = 1, Final II = 2, Depth = 11, loop 'VITIS_LOOP_239_1_VITIS_LOOP_241_2'
+INFO: [SCHED 204-11] Finished scheduling.
+INFO: [HLS 200-111] Finished Scheduling: CPU user time: 0.03 seconds. CPU system time: 0 seconds. Elapsed time: 0.03 seconds; current allocated memory: 440.762 MB.
+INFO: [BIND 205-100] Starting micro-architecture generation ...
+INFO: [BIND 205-101] Performing variable lifetime analysis.
+INFO: [BIND 205-101] Exploring resource sharing.
+INFO: [BIND 205-101] Binding ...
+INFO: [BIND 205-100] Starting global binding ...
+INFO: [BIND 205-100] Finished micro-architecture generation.
+INFO: [HLS 200-111] Finished Binding: CPU user time: 0 seconds. CPU system time: 0.01 seconds. Elapsed time: 0.01 seconds; current allocated memory: 440.762 MB.
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [HLS 200-42] -- Implementing module 'arc_lengths_Pipeline_VITIS_LOOP_265_2' 
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [SCHED 204-11] Starting scheduling ...
+INFO: [SCHED 204-61] Pipelining loop 'VITIS_LOOP_265_2'.
+WARNING: [HLS 200-887] Cannot meet target clock period from 'add' operation 48 bit ('squared_length', VitisFiles/hls/geometry_features/geometry_features.cpp:267) to 'store' operation ('squared_length_write_ln264', VitisFiles/hls/geometry_features/geometry_features.cpp:264) of variable 'squared_length', VitisFiles/hls/geometry_features/geometry_features.cpp:267 48 bit on local variable 'squared_length', VitisFiles/hls/geometry_features/geometry_features.cpp:264 (combination delay: 6.4738 ns) to honor II or Latency constraint in region 'VITIS_LOOP_265_2'.
+Resolution: For help on HLS 200-887 see docs.amd.com/access/sources/dita/topic?Doc_Version=2025.2%20English&url=ug1448-hls-guidance&resourceid=200-887.html
+INFO: [HLS 200-1470] Pipelining result : Target II = 1, Final II = 1, Depth = 8, loop 'VITIS_LOOP_265_2'
+WARNING: [HLS 200-871] Estimated clock period (6.474 ns) exceeds the target (target clock period: 8.000 ns, clock uncertainty: 2.160 ns, effective delay budget: 5.840 ns).
+Resolution: For help on HLS 200-871 see docs.amd.com/access/sources/dita/topic?Doc_Version=2025.2%20English&url=ug1448-hls-guidance&resourceid=200-871.html
+WARNING: [HLS 200-1016] The critical path in module 'arc_lengths_Pipeline_VITIS_LOOP_265_2' consists of the following:
+	'load' operation 48 bit ('squared_length_load', VitisFiles/hls/geometry_features/geometry_features.cpp:267) on local variable 'squared_length', VitisFiles/hls/geometry_features/geometry_features.cpp:264 [18]  (0.000 ns)
+	'add' operation 48 bit ('squared_length', VitisFiles/hls/geometry_features/geometry_features.cpp:267) [45]  (4.886 ns)
+	'store' operation ('squared_length_write_ln264', VitisFiles/hls/geometry_features/geometry_features.cpp:264) of variable 'squared_length', VitisFiles/hls/geometry_features/geometry_features.cpp:267 48 bit on local variable 'squared_length', VitisFiles/hls/geometry_features/geometry_features.cpp:264 [47]  (1.588 ns)
+
+Resolution: For help on HLS 200-1016 see docs.amd.com/access/sources/dita/topic?Doc_Version=2025.2%20English&url=ug1448-hls-guidance&resourceid=200-1016.html
+INFO: [SCHED 204-11] Finished scheduling.
+INFO: [HLS 200-111] Finished Scheduling: CPU user time: 0.02 seconds. CPU system time: 0 seconds. Elapsed time: 0.01 seconds; current allocated memory: 441.082 MB.
+INFO: [BIND 205-100] Starting micro-architecture generation ...
+INFO: [BIND 205-101] Performing variable lifetime analysis.
+INFO: [BIND 205-101] Exploring resource sharing.
+INFO: [BIND 205-101] Binding ...
+INFO: [BIND 205-100] Finished micro-architecture generation.
+INFO: [HLS 200-111] Finished Binding: CPU user time: 0.01 seconds. CPU system time: 0 seconds. Elapsed time: 0.01 seconds; current allocated memory: 441.082 MB.
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [HLS 200-42] -- Implementing module 'arc_lengths' 
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [SCHED 204-11] Starting scheduling ...
+INFO: [SCHED 204-11] Finished scheduling.
+INFO: [HLS 200-111] Finished Scheduling: CPU user time: 0.03 seconds. CPU system time: 0 seconds. Elapsed time: 0.03 seconds; current allocated memory: 442.527 MB.
+INFO: [BIND 205-100] Starting micro-architecture generation ...
+INFO: [BIND 205-101] Performing variable lifetime analysis.
+INFO: [BIND 205-101] Exploring resource sharing.
+INFO: [BIND 205-101] Binding ...
+INFO: [BIND 205-100] Starting global binding ...
+INFO: [BIND 205-100] Starting global binding ...
+INFO: [BIND 205-100] Finished micro-architecture generation.
+INFO: [HLS 200-111] Finished Binding: CPU user time: 0.01 seconds. CPU system time: 0 seconds. Elapsed time: 0.01 seconds; current allocated memory: 442.527 MB.
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [HLS 200-42] -- Implementing module 'resample_Pipeline_VITIS_LOOP_286_1' 
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [SCHED 204-11] Starting scheduling ...
+INFO: [SCHED 204-61] Pipelining loop 'VITIS_LOOP_286_1'.
+INFO: [HLS 200-1470] Pipelining result : Target II = 1, Final II = 1, Depth = 3, loop 'VITIS_LOOP_286_1'
+INFO: [SCHED 204-11] Finished scheduling.
+INFO: [HLS 200-111] Finished Scheduling: CPU user time: 0.02 seconds. CPU system time: 0 seconds. Elapsed time: 0.01 seconds; current allocated memory: 442.527 MB.
+INFO: [BIND 205-100] Starting micro-architecture generation ...
+INFO: [BIND 205-101] Performing variable lifetime analysis.
+INFO: [BIND 205-101] Exploring resource sharing.
+INFO: [BIND 205-101] Binding ...
+INFO: [BIND 205-100] Finished micro-architecture generation.
+INFO: [HLS 200-111] Finished Binding: CPU user time: 0 seconds. CPU system time: 0 seconds. Elapsed time: 0.01 seconds; current allocated memory: 442.527 MB.
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [HLS 200-42] -- Implementing module 'resample_Pipeline_VITIS_LOOP_296_3' 
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [SCHED 204-11] Starting scheduling ...
+INFO: [SCHED 204-61] Pipelining loop 'VITIS_LOOP_296_3'.
+INFO: [HLS 200-1470] Pipelining result : Target II = NA, Final II = 3, Depth = 4, loop 'VITIS_LOOP_296_3'
+INFO: [SCHED 204-11] Finished scheduling.
+INFO: [HLS 200-111] Finished Scheduling: CPU user time: 0.01 seconds. CPU system time: 0 seconds. Elapsed time: 0.01 seconds; current allocated memory: 442.625 MB.
+INFO: [BIND 205-100] Starting micro-architecture generation ...
+INFO: [BIND 205-101] Performing variable lifetime analysis.
+INFO: [BIND 205-101] Exploring resource sharing.
+INFO: [BIND 205-101] Binding ...
+INFO: [BIND 205-100] Finished micro-architecture generation.
+INFO: [HLS 200-111] Finished Binding: CPU user time: 0.01 seconds. CPU system time: 0 seconds. Elapsed time: 0 seconds; current allocated memory: 442.625 MB.
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [HLS 200-42] -- Implementing module 'resample_Pipeline_VITIS_LOOP_304_4' 
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [SCHED 204-11] Starting scheduling ...
+INFO: [SCHED 204-61] Pipelining loop 'VITIS_LOOP_304_4'.
+INFO: [HLS 200-1470] Pipelining result : Target II = 1, Final II = 1, Depth = 8, loop 'VITIS_LOOP_304_4'
+INFO: [SCHED 204-11] Finished scheduling.
+INFO: [HLS 200-111] Finished Scheduling: CPU user time: 0.01 seconds. CPU system time: 0 seconds. Elapsed time: 0.02 seconds; current allocated memory: 442.984 MB.
+INFO: [BIND 205-100] Starting micro-architecture generation ...
+INFO: [BIND 205-101] Performing variable lifetime analysis.
+INFO: [BIND 205-101] Exploring resource sharing.
+INFO: [BIND 205-101] Binding ...
+INFO: [BIND 205-100] Finished micro-architecture generation.
+INFO: [HLS 200-111] Finished Binding: CPU user time: 0.01 seconds. CPU system time: 0 seconds. Elapsed time: 0 seconds; current allocated memory: 442.984 MB.
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [HLS 200-42] -- Implementing module 'resample' 
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [SCHED 204-11] Starting scheduling ...
+WARNING: [HLS 200-871] Estimated clock period (6.254 ns) exceeds the target (target clock period: 8.000 ns, clock uncertainty: 2.160 ns, effective delay budget: 5.840 ns).
+Resolution: For help on HLS 200-871 see docs.amd.com/access/sources/dita/topic?Doc_Version=2025.2%20English&url=ug1448-hls-guidance&resourceid=200-871.html
+WARNING: [HLS 200-1016] The critical path in module 'resample' consists of the following:
+	'call' operation ('_ln295', VitisFiles/hls/geometry_features/geometry_features.cpp:295) to 'resample_Pipeline_VITIS_LOOP_296_3' [45]  (6.254 ns)
+
+Resolution: For help on HLS 200-1016 see docs.amd.com/access/sources/dita/topic?Doc_Version=2025.2%20English&url=ug1448-hls-guidance&resourceid=200-1016.html
+INFO: [SCHED 204-11] Finished scheduling.
+INFO: [HLS 200-111] Finished Scheduling: CPU user time: 0.02 seconds. CPU system time: 0 seconds. Elapsed time: 0.03 seconds; current allocated memory: 443.859 MB.
+INFO: [BIND 205-100] Starting micro-architecture generation ...
+INFO: [BIND 205-101] Performing variable lifetime analysis.
+INFO: [BIND 205-101] Exploring resource sharing.
+INFO: [BIND 205-101] Binding ...
+INFO: [BIND 205-100] Starting global binding ...
+INFO: [BIND 205-100] Starting global binding ...
+INFO: [BIND 205-100] Finished micro-architecture generation.
+INFO: [HLS 200-111] Finished Binding: CPU user time: 0.02 seconds. CPU system time: 0 seconds. Elapsed time: 0.01 seconds; current allocated memory: 443.859 MB.
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [HLS 200-42] -- Implementing module 'normalise_points' 
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [SCHED 204-11] Starting scheduling ...
+INFO: [SCHED 204-61] Pipelining loop 'VITIS_LOOP_322_1_VITIS_LOOP_324_2'.
+WARNING: [HLS 200-882] User specified resource constraint cannot be honored function 'multiply' (II = 1)..
+Resolution: For help on HLS 200-882 see docs.amd.com/access/sources/dita/topic?Doc_Version=2025.2%20English&url=ug1448-hls-guidance&resourceid=200-882.html
+INFO: [HLS 200-1470] Pipelining result : Target II = 1, Final II = 2, Depth = 13, loop 'VITIS_LOOP_322_1_VITIS_LOOP_324_2'
+INFO: [SCHED 204-11] Finished scheduling.
+INFO: [HLS 200-111] Finished Scheduling: CPU user time: 0.03 seconds. CPU system time: 0 seconds. Elapsed time: 0.04 seconds; current allocated memory: 444.750 MB.
+INFO: [BIND 205-100] Starting micro-architecture generation ...
+INFO: [BIND 205-101] Performing variable lifetime analysis.
+INFO: [BIND 205-101] Exploring resource sharing.
+INFO: [BIND 205-101] Binding ...
+INFO: [BIND 205-100] Starting global binding ...
+INFO: [BIND 205-100] Starting global binding ...
+INFO: [BIND 205-100] Finished micro-architecture generation.
+INFO: [HLS 200-111] Finished Binding: CPU user time: 0.01 seconds. CPU system time: 0.01 seconds. Elapsed time: 0.01 seconds; current allocated memory: 444.750 MB.
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [HLS 200-42] -- Implementing module 'write_features_Pipeline_VITIS_LOOP_353_4' 
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [SCHED 204-11] Starting scheduling ...
+INFO: [SCHED 204-61] Pipelining loop 'VITIS_LOOP_353_4'.
+INFO: [HLS 200-1470] Pipelining result : Target II = 1, Final II = 1, Depth = 6, loop 'VITIS_LOOP_353_4'
+INFO: [SCHED 204-11] Finished scheduling.
+INFO: [HLS 200-111] Finished Scheduling: CPU user time: 0.02 seconds. CPU system time: 0 seconds. Elapsed time: 0.02 seconds; current allocated memory: 445.133 MB.
+INFO: [BIND 205-100] Starting micro-architecture generation ...
+INFO: [BIND 205-101] Performing variable lifetime analysis.
+INFO: [BIND 205-101] Exploring resource sharing.
+INFO: [BIND 205-101] Binding ...
+INFO: [BIND 205-100] Finished micro-architecture generation.
+INFO: [HLS 200-111] Finished Binding: CPU user time: 0.01 seconds. CPU system time: 0 seconds. Elapsed time: 0.01 seconds; current allocated memory: 445.133 MB.
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [HLS 200-42] -- Implementing module 'write_features' 
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [SCHED 204-11] Starting scheduling ...
+INFO: [SCHED 204-61] Pipelining loop 'VITIS_LOOP_340_2_VITIS_LOOP_344_3'.
+INFO: [HLS 200-1470] Pipelining result : Target II = 1, Final II = 1, Depth = 9, loop 'VITIS_LOOP_340_2_VITIS_LOOP_344_3'
+INFO: [SCHED 204-11] Finished scheduling.
+INFO: [HLS 200-111] Finished Scheduling: CPU user time: 0.02 seconds. CPU system time: 0 seconds. Elapsed time: 0.03 seconds; current allocated memory: 445.938 MB.
+INFO: [BIND 205-100] Starting micro-architecture generation ...
+INFO: [BIND 205-101] Performing variable lifetime analysis.
+INFO: [BIND 205-101] Exploring resource sharing.
+INFO: [BIND 205-101] Binding ...
+INFO: [BIND 205-100] Starting global binding ...
+INFO: [BIND 205-100] Finished micro-architecture generation.
+INFO: [HLS 200-111] Finished Binding: CPU user time: 0.01 seconds. CPU system time: 0 seconds. Elapsed time: 0.01 seconds; current allocated memory: 445.938 MB.
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [HLS 200-42] -- Implementing module 'geometry_features' 
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [SCHED 204-11] Starting scheduling ...
+INFO: [SCHED 204-11] Finished scheduling.
+INFO: [HLS 200-111] Finished Scheduling: CPU user time: 0.02 seconds. CPU system time: 0 seconds. Elapsed time: 0.01 seconds; current allocated memory: 446.117 MB.
+INFO: [BIND 205-100] Starting micro-architecture generation ...
+INFO: [BIND 205-101] Performing variable lifetime analysis.
+INFO: [BIND 205-101] Exploring resource sharing.
+INFO: [BIND 205-101] Binding ...
+INFO: [BIND 205-100] Finished micro-architecture generation.
+INFO: [HLS 200-111] Finished Binding: CPU user time: 0.01 seconds. CPU system time: 0 seconds. Elapsed time: 0.01 seconds; current allocated memory: 446.117 MB.
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [HLS 200-10] -- Generating RTL for module 'integrate_window_Pipeline_VITIS_LOOP_190_1' 
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [RTGEN 206-100] Finished creating RTL model for 'integrate_window_Pipeline_VITIS_LOOP_190_1'.
+INFO: [HLS 200-111] Finished Creating RTL model: CPU user time: 0.02 seconds. CPU system time: 0 seconds. Elapsed time: 0.03 seconds; current allocated memory: 446.117 MB.
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [HLS 200-10] -- Generating RTL for module 'multiply' 
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [HLS 200-1030] Apply Unified Pipeline Control on module 'multiply' pipeline 'multiply' pipeline type 'function pipeline'
+INFO: [RTGEN 206-100] Generating core module 'mul_25s_18s_43_4_1': 1 instance(s).
+INFO: [RTGEN 206-100] Finished creating RTL model for 'multiply'.
+INFO: [HLS 200-111] Finished Creating RTL model: CPU user time: 0.02 seconds. CPU system time: 0 seconds. Elapsed time: 0.02 seconds; current allocated memory: 446.195 MB.
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [HLS 200-10] -- Generating RTL for module 'table_entries' 
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [RTGEN 206-100] Finished creating RTL model for 'table_entries'.
+INFO: [RTMG 210-279] Implementing memory 'geometry_features_table_entries_LOOKUP_ROM_AUTO_1R' using auto ROMs.
+INFO: [HLS 200-111] Finished Creating RTL model: CPU user time: 0.02 seconds. CPU system time: 0.01 seconds. Elapsed time: 0.02 seconds; current allocated memory: 446.676 MB.
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [HLS 200-10] -- Generating RTL for module 'integrate_window_Pipeline_VITIS_LOOP_192_2' 
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [HLS 200-1030] Apply Unified Pipeline Control on module 'integrate_window_Pipeline_VITIS_LOOP_192_2' pipeline 'VITIS_LOOP_192_2' pipeline type 'loop pipeline'
+INFO: [RTGEN 206-100] Generating core module 'ctlz_25_25_1_1': 1 instance(s).
+INFO: [RTGEN 206-100] Generating core module 'ctlz_34_34_1_1': 1 instance(s).
+INFO: [RTGEN 206-100] Finished creating RTL model for 'integrate_window_Pipeline_VITIS_LOOP_192_2'.
+INFO: [RTMG 210-279] Implementing memory 'geometry_features_integrate_window_Pipeline_VITIS_LOOP_192_2_TRAJECTORY_SLOT_ROM_AUTO_1R' using auto ROMs.
+INFO: [HLS 200-111] Finished Creating RTL model: CPU user time: 0.11 seconds. CPU system time: 0 seconds. Elapsed time: 0.12 seconds; current allocated memory: 455.328 MB.
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [HLS 200-10] -- Generating RTL for module 'integrate_window' 
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [RTGEN 206-100] Finished creating RTL model for 'integrate_window'.
+INFO: [HLS 200-111] Finished Creating RTL model: CPU user time: 0.18 seconds. CPU system time: 0.02 seconds. Elapsed time: 0.19 seconds; current allocated memory: 471.984 MB.
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [HLS 200-10] -- Generating RTL for module 'correct_endpoint' 
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [HLS 200-1030] Apply Unified Pipeline Control on module 'correct_endpoint' pipeline 'VITIS_LOOP_239_1_VITIS_LOOP_241_2' pipeline type 'loop pipeline'
+INFO: [RTGEN 206-100] Generating core module 'sparsemux_7_2_33_1_1': 1 instance(s).
+INFO: [RTGEN 206-100] Finished creating RTL model for 'correct_endpoint'.
+INFO: [RTMG 210-279] Implementing memory 'geometry_features_correct_endpoint_ENDPOINT_FIX_ROM_AUTO_1R' using auto ROMs.
+INFO: [HLS 200-111] Finished Creating RTL model: CPU user time: 0.03 seconds. CPU system time: 0 seconds. Elapsed time: 0.04 seconds; current allocated memory: 471.984 MB.
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [HLS 200-10] -- Generating RTL for module 'arc_lengths_Pipeline_VITIS_LOOP_265_2' 
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [HLS 200-1030] Apply Unified Pipeline Control on module 'arc_lengths_Pipeline_VITIS_LOOP_265_2' pipeline 'VITIS_LOOP_265_2' pipeline type 'loop pipeline'
+INFO: [RTGEN 206-100] Finished creating RTL model for 'arc_lengths_Pipeline_VITIS_LOOP_265_2'.
+INFO: [HLS 200-111] Finished Creating RTL model: CPU user time: 0.04 seconds. CPU system time: 0 seconds. Elapsed time: 0.04 seconds; current allocated memory: 471.984 MB.
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [HLS 200-10] -- Generating RTL for module 'arc_lengths' 
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [RTGEN 206-100] Generating core module 'ctlz_48_48_1_1': 1 instance(s).
+INFO: [RTGEN 206-100] Finished creating RTL model for 'arc_lengths'.
+INFO: [HLS 200-111] Finished Creating RTL model: CPU user time: 0.03 seconds. CPU system time: 0.01 seconds. Elapsed time: 0.04 seconds; current allocated memory: 471.984 MB.
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [HLS 200-10] -- Generating RTL for module 'resample_Pipeline_VITIS_LOOP_286_1' 
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [HLS 200-1030] Apply Unified Pipeline Control on module 'resample_Pipeline_VITIS_LOOP_286_1' pipeline 'VITIS_LOOP_286_1' pipeline type 'loop pipeline'
+INFO: [RTGEN 206-100] Finished creating RTL model for 'resample_Pipeline_VITIS_LOOP_286_1'.
+INFO: [HLS 200-111] Finished Creating RTL model: CPU user time: 0.05 seconds. CPU system time: 0 seconds. Elapsed time: 0.05 seconds; current allocated memory: 472.602 MB.
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [HLS 200-10] -- Generating RTL for module 'resample_Pipeline_VITIS_LOOP_296_3' 
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [HLS 200-1030] Apply Unified Pipeline Control on module 'resample_Pipeline_VITIS_LOOP_296_3' pipeline 'VITIS_LOOP_296_3' pipeline type 'loop pipeline'
+INFO: [RTGEN 206-100] Finished creating RTL model for 'resample_Pipeline_VITIS_LOOP_296_3'.
+INFO: [HLS 200-111] Finished Creating RTL model: CPU user time: 0.02 seconds. CPU system time: 0.01 seconds. Elapsed time: 0.02 seconds; current allocated memory: 473.691 MB.
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [HLS 200-10] -- Generating RTL for module 'resample_Pipeline_VITIS_LOOP_304_4' 
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [HLS 200-1030] Apply Unified Pipeline Control on module 'resample_Pipeline_VITIS_LOOP_304_4' pipeline 'VITIS_LOOP_304_4' pipeline type 'loop pipeline'
+INFO: [RTGEN 206-100] Finished creating RTL model for 'resample_Pipeline_VITIS_LOOP_304_4'.
+INFO: [HLS 200-111] Finished Creating RTL model: CPU user time: 0.03 seconds. CPU system time: 0 seconds. Elapsed time: 0.03 seconds; current allocated memory: 474.430 MB.
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [HLS 200-10] -- Generating RTL for module 'resample' 
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [RTGEN 206-100] Generating core module 'ctlz_27_27_1_1': 1 instance(s).
+INFO: [RTGEN 206-100] Finished creating RTL model for 'resample'.
+INFO: [HLS 200-111] Finished Creating RTL model: CPU user time: 0.03 seconds. CPU system time: 0 seconds. Elapsed time: 0.04 seconds; current allocated memory: 475.824 MB.
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [HLS 200-10] -- Generating RTL for module 'normalise_points' 
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [RTGEN 206-100] Generating core module 'ctlz_25_25_1_1': 1 instance(s).
+INFO: [RTGEN 206-100] Finished creating RTL model for 'normalise_points'.
+INFO: [HLS 200-111] Finished Creating RTL model: CPU user time: 0.06 seconds. CPU system time: 0.01 seconds. Elapsed time: 0.06 seconds; current allocated memory: 479.262 MB.
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [HLS 200-10] -- Generating RTL for module 'write_features_Pipeline_VITIS_LOOP_353_4' 
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [HLS 200-1030] Apply Unified Pipeline Control on module 'write_features_Pipeline_VITIS_LOOP_353_4' pipeline 'VITIS_LOOP_353_4' pipeline type 'loop pipeline'
+INFO: [RTGEN 206-100] Finished creating RTL model for 'write_features_Pipeline_VITIS_LOOP_353_4'.
+INFO: [HLS 200-111] Finished Creating RTL model: CPU user time: 0.04 seconds. CPU system time: 0 seconds. Elapsed time: 0.05 seconds; current allocated memory: 482.156 MB.
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [HLS 200-10] -- Generating RTL for module 'write_features' 
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [RTGEN 206-100] Finished creating RTL model for 'write_features'.
+INFO: [HLS 200-111] Finished Creating RTL model: CPU user time: 0.03 seconds. CPU system time: 0.01 seconds. Elapsed time: 0.04 seconds; current allocated memory: 483.301 MB.
+INFO: [HLS 200-10] ----------------------------------------------------------------
+INFO: [HLS 200-10] -- Generating RTL for module 'geometry_features' 
+INFO: [HLS 200-10] ----------------------------------------------------------------
+WARNING: [RTGEN 206-101] Design contains AXI ports. Reset is fixed to synchronous and active low.
+INFO: [RTGEN 206-500] Setting interface mode on port 'geometry_features/window' to 'axis' (register, both mode).
+INFO: [RTGEN 206-500] Setting interface mode on port 'geometry_features/features' to 'axis' (register, both mode).
+INFO: [RTGEN 206-500] Setting interface mode on function 'geometry_features' to 'ap_ctrl_none'.
+INFO: [RTGEN 206-100] Finished creating RTL model for 'geometry_features'.
+INFO: [RTMG 210-278] Implementing memory 'geometry_features_kept_RAM_AUTO_1R1W' using auto RAMs.
+INFO: [RTMG 210-278] Implementing memory 'geometry_features_position_RAM_AUTO_1R1W' using auto RAMs.
+INFO: [RTMG 210-278] Implementing memory 'geometry_features_segment_RAM_AUTO_1R1W' using auto RAMs.
+INFO: [RTMG 210-278] Implementing memory 'geometry_features_arc_RAM_AUTO_1R1W' using auto RAMs.
+INFO: [RTMG 210-278] Implementing memory 'geometry_features_points_RAM_AUTO_1R1W' using auto RAMs.
+INFO: [RTMG 210-278] Implementing memory 'geometry_features_normalised_RAM_AUTO_1R1W' using auto RAMs.
+INFO: [HLS 200-111] Finished Creating RTL model: CPU user time: 0.05 seconds. CPU system time: 0 seconds. Elapsed time: 0.05 seconds; current allocated memory: 485.750 MB.
+INFO: [HLS 200-111] Finished Generating all RTL models: CPU user time: 0.15 seconds. CPU system time: 0.02 seconds. Elapsed time: 0.16 seconds; current allocated memory: 488.871 MB.
+INFO: [HLS 200-2225] Wrote inferred directives to file /home/akselmo/Documents/GitHub/EmbeddedFinalAssignment/Vivado/hls/geometry_features/geometry_features/solution1/syn/inferred_directives.ini
+INFO: [HLS 200-111] Finished Updating report files: CPU user time: 0.28 seconds. CPU system time: 0.02 seconds. Elapsed time: 0.31 seconds; current allocated memory: 496.383 MB.
+INFO: [VHDL 208-304] Generating VHDL RTL for geometry_features.
+INFO: [VLOG 209-307] Generating Verilog RTL for geometry_features.
+INFO: [HLS 200-790] **** Loop Constraint Status: All loop constraints were NOT satisfied.
+INFO: [HLS 200-789] **** Estimated Fmax: 125.34 MHz
+INFO: [HLS 200-2161] Finished Command csynth_design Elapsed time: 00:00:16; Allocated memory: 249.625 MB.
+INFO: [HLS 200-1510] Running: export_design -format ip_catalog -output /home/akselmo/Documents/GitHub/EmbeddedFinalAssignment/Vivado/ip/geometry_features.zip 
+INFO: [IMPL 213-8] Exporting RTL as a Vivado IP.
+
+****** Vivado v2025.2 (64-bit)
+  **** SW Build 6299465 on Fri Nov 14 12:34:56 MST 2025
+  **** IP Build 6300035 on Fri Nov 14 10:48:45 MST 2025
+  **** SharedData Build 6298862 on Thu Nov 13 04:50:51 MST 2025
+  **** Start of session at: Tue Dec  8 21:19:04 2026
+    ** Copyright 1986-2022 Xilinx, Inc. All Rights Reserved.
+    ** Copyright 2022-2025 Advanced Micro Devices, Inc. All Rights Reserved.
+
+source run_ippack.tcl -notrace
+INFO: calling package_hls_ip ip_types=vitis sysgen json_file=/home/akselmo/Documents/GitHub/EmbeddedFinalAssignment/Vivado/hls/geometry_features/geometry_features/solution1/solution1_data.json outdir=/home/akselmo/Documents/GitHub/EmbeddedFinalAssignment/Vivado/hls/geometry_features/geometry_features/solution1/impl/ip srcdir=/home/akselmo/Documents/GitHub/EmbeddedFinalAssignment/Vivado/hls/geometry_features/geometry_features/solution1 ippack_options_dict= ippack_options_dict=
+INFO: Copied 1 ipmisc file(s) to /home/akselmo/Documents/GitHub/EmbeddedFinalAssignment/Vivado/hls/geometry_features/geometry_features/solution1/impl/ip/misc
+INFO: Copied 38 verilog file(s) to /home/akselmo/Documents/GitHub/EmbeddedFinalAssignment/Vivado/hls/geometry_features/geometry_features/solution1/impl/ip/hdl/verilog
+INFO: Copied 33 vhdl file(s) to /home/akselmo/Documents/GitHub/EmbeddedFinalAssignment/Vivado/hls/geometry_features/geometry_features/solution1/impl/ip/hdl/vhdl
+INFO: Import ports from HDL: /home/akselmo/Documents/GitHub/EmbeddedFinalAssignment/Vivado/hls/geometry_features/geometry_features/solution1/impl/ip/hdl/vhdl/geometry_features.vhd (geometry_features)
+INFO: Add clock interface ap_clk
+INFO: Add reset interface ap_rst_n
+INFO: Add axi4stream interface window
+INFO: Add axi4stream interface features
+INFO: [IP_Flow 19-234] Refreshing IP repositories
+INFO: [IP_Flow 19-1704] No user IP repositories specified
+INFO: [IP_Flow 19-2313] Loaded Vivado IP repository '/home/akselmo/Vivado_program/2025.2/data/ip'.
+INFO: Calling post_process_vitis to specialize IP
+INFO: Calling post_process_sysgen to specialize IP
+Generating sysgen info xml from json file
+INFO: Created IP /home/akselmo/Documents/GitHub/EmbeddedFinalAssignment/Vivado/hls/geometry_features/geometry_features/solution1/impl/ip/component.xml
+INFO: Created IP archive /home/akselmo/Documents/GitHub/EmbeddedFinalAssignment/Vivado/hls/geometry_features/geometry_features/solution1/impl/ip/xilinx_com_hls_geometry_features_1_0.zip
+INFO: [Common 17-206] Exiting Vivado at Tue Dec  8 21:19:07 2026...
+INFO: [HLS 200-802] Generated output file /home/akselmo/Documents/GitHub/EmbeddedFinalAssignment/Vivado/ip/geometry_features.zip
+INFO: [HLS 200-2161] Finished Command export_design Elapsed time: 00:00:04; Allocated memory: 4.133 MB.
+INFO: [HLS 200-112] Total CPU user time: 24.95 seconds. Total CPU system time: 2.32 seconds. Total elapsed time: 24.52 seconds; peak allocated memory: 500.516 MB.
+INFO: [vitis-run 60-791] Total elapsed time: 0h 0m 25s
+INFO: [vitis-run 60-1662] Stopping dispatch session having empty uuid.

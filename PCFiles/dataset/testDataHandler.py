@@ -153,8 +153,8 @@ def simulate(out, vivado, project=DEFAULT_PROJECT):
 
     rtl = ROOT / "VivadoFiles"
     vhdl = [rtl / (f + ".vhd") for f in
-            ("imu_sample_cdc", "Decimation", "Normalization", "bram_writer")]
-    vhdl += sorted(rtl.glob("MUX_*_to_1.vhd"))
+            ("DataHandler/imu_sample_cdc", "DataHandler/Decimation", "DataHandler/Normalization", "bramHandling/bram_writer")]
+    vhdl += sorted((rtl / "DataHandler").glob("MUX_*_to_1.vhd"))
     vhdl += sorted(d.glob("ip/*/hdl/ip/*/sim/*.vhd"))
     vhdl += sorted(d.glob("ip/*/sim/*.vhd")) + sorted(b.glob("ip/*/sim/*.vhd"))
     vhdl += [d / "sim/DataHandler_inst_0.vhd", b / "sim/bramHandling_inst_0.vhd",

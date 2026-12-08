@@ -5,7 +5,8 @@
 // bias-corrected angular rate in 1/64 deg/s. Hardware counterpart of analyzeCalibratedIMU.py;
 // PCFiles/dataset/imu_compensator.py is the bit-exact reference model and generates the constants block.
 //
-// Free-running block: it waits for data_in_ap_vld (the one-clock strobe of the sample FIFO),
+// ap_start is held high. The block waits for data_in_ap_vld (the sample FIFO strobe),
+// and ap_done indicates completion even during calibration.
 // processes the sample and pulses data_out_ap_vld when data_out is valid (not during the first
 // INIT_SAMPLES samples). status: bit 0 stationary gate open (not the adaptive correction enable), bit 1 gyro bias tracking.
 //
@@ -91,7 +92,7 @@ static ap_uint<16> confidence(ap_uint<43> value, int k, bool squared) {
 }
 
 void imu_compensate(ap_uint<96> data_in, ap_uint<96> &data_out, ap_uint<2> &status) {
-#pragma HLS INTERFACE mode=ap_ctrl_none port=return
+#pragma HLS INTERFACE mode=ap_ctrl_hs port=return
 #pragma HLS INTERFACE mode=ap_vld port=data_in
 #pragma HLS INTERFACE mode=ap_vld port=data_out
 #pragma HLS INTERFACE mode=ap_vld port=status

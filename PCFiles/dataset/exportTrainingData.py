@@ -291,7 +291,7 @@ def export(args):
                                              **{f"K_{ch.upper()}": int(v) for ch,v in zip(CHANNELS,k)}}}
                         for m,(mu,k) in norms.items()}}
     if use_hardware:
-        report["vhdl_defaults"] = str((VIVADO_FILES / "Normalization.vhd").relative_to(ROOT))
+        report["vhdl_defaults"] = str((VIVADO_FILES / "DataHandler/Normalization.vhd").relative_to(ROOT))
         bd = data_handler_bd()
         if bd.is_file():
             report["block_design"] = str(bd.relative_to(ROOT))

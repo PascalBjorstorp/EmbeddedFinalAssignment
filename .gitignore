@@ -42,3 +42,5 @@ Vivado
 # Generated CNN models, plots, and experiment results
 CNN_direct/results/
 
+
+VitisFiles/GestureIntegration/

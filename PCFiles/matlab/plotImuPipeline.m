@@ -150,10 +150,10 @@ values = str2double(regexp(declaration{1}, number, 'match'));
 end
 
 function nn = readNnSettings(vivadoDir)
-decimator = fileread(fullfile(vivadoDir, 'Decimation.vhd'));
-normalizer = fileread(fullfile(vivadoDir, 'Normalization.vhd'));
+decimator = fileread(fullfile(vivadoDir, 'DataHandler', 'Decimation.vhd'));
+normalizer = fileread(fullfile(vivadoDir, 'DataHandler', 'Normalization.vhd'));
 nn.factor = readVhdlGeneric(decimator, 'FACTOR');
-nn.windowSize = readVhdlGeneric(fileread(fullfile(vivadoDir, 'window.vhd')), 'G_WINDOW_SIZE');
+nn.windowSize = readVhdlGeneric(fileread(fullfile(vivadoDir, 'Inference', 'window.vhd')), 'G_WINDOW_SIZE');
 nn.channels = ["AX","AY","AZ","GX","GY","GZ"];
 nn.offset = zeros(1, numel(nn.channels));
 nn.gain = zeros(1, numel(nn.channels));

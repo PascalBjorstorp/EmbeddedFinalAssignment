@@ -66,7 +66,7 @@ if [[ "$mode" == check ]]; then exit 0; fi
 if [[ "$mode" == quick ]]; then mode=all; fi
 if [[ "$mode" != software ]]; then
     command -v "$vivado" >/dev/null || { echo "Vivado 2025.2 is not on PATH" >&2; exit 1; }
-    [[ ! -e "$root/Vivado/Vivado.xpr" ]] || { echo "Close Vivado and move the existing Vivado/ folder to a backup before rebuilding." >&2; exit 1; }
+    [[ ! -e "$root/Vivado/IMU_data_transmitter/Vivado.xpr" ]] || { echo "Close Vivado and move the existing Vivado/IMU_data_transmitter/ folder to a backup before rebuilding." >&2; exit 1; }
 fi
 if [[ "$mode" != vivado && "$mode" != hardware ]]; then
     command -v "$vitis" >/dev/null || { echo "Vitis 2025.2 is not on PATH" >&2; exit 1; }
@@ -85,7 +85,7 @@ if [[ "$mode" != software ]]; then
     [[ "$mode" == all || "$mode" == hardware ]] && build=1
     "$vivado" -mode batch -source "$root/scripts/setup_vivado.tcl" \
         -tclargs "$IMU_BUILD_DIR" "$build" 2>&1 | tee vivado_setup.log
-    [[ -f "$root/Vivado/Vivado.xpr" && -f "$root/Vivado/Vivado.srcs/sources_1/bd/IMU_data_transmitter/IMU_data_transmitter.bd" ]] || {
+    [[ -f "$root/Vivado/IMU_data_transmitter/Vivado.xpr" && -f "$root/Vivado/IMU_data_transmitter/Vivado.srcs/sources_1/bd/IMU_data_transmitter/IMU_data_transmitter.bd" ]] || {
         echo "Missing Vivado project or top-level block design" >&2; exit 1;
     }
     if [[ "$build" == 1 ]]; then
