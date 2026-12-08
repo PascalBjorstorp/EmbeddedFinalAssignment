@@ -2,7 +2,24 @@
 
 PYNQ-Z2 IMU gesture recognition. Use **Vivado and Vitis 2025.2** with
 Zynq-7000 device support. The source of truth is `VivadoFiles/`,
-`VitisFiles/application/` and `PCFiles/`; generated workspaces are ignored.
+`VitisFiles/` and `PCFiles/`; generated workspaces are ignored.
+
+## Repository layout
+
+| Folder | Contents |
+| --- | --- |
+| `VivadoFiles/` | VHDL, constraints and block-design Tcl for the FPGA design |
+| `VitisFiles/application/` | ARM application that streams IMU samples over UART |
+| `VitisFiles/hls/` | Vitis HLS cores: `imu_compensate`, `FIR_lowpass`, `IIR_lowpass` |
+| `scripts/`, `setup.sh`, `setup.ps1` | Rebuild the Vivado project, HLS cores and Vitis workspace |
+| `PCFiles/acquisition/` | Serial protocol decoder, recorders and viewers for IMU captures |
+| `PCFiles/dataset/` | Calibration analysis, bit-exact compensator model, training-data generation |
+| `PCFiles/classifier/` | Geometric CNN features, training script and the selected model |
+| `PCFiles/matlab/` | MATLAB filter/sampling analysis, viewers and their result tables |
+| `Data/` | Raw recordings (`<shape>/*.csv` + `.json`) and calibration sessions |
+| `trainingData_mixed/` | Cached, preprocessed original recordings (output of `exportTrainingData.py`) |
+| `AnalysisResults/` | Operational calibration and the plots/tables of its analysis run |
+| `SNN/`, `CNN_direct/` | Spiking and direct-CNN training and search experiments |
 
 ## Setup (Linux and Windows)
 
@@ -11,12 +28,13 @@ Clone the repository and run from its root:
 ### Linux
 
 ```bash
-./setup.sh quick
+./setup.sh all
 ```
 
-This imports all VHDL and XDC sources, recreates the block designs in
-dependency order, generates the HDL wrapper, and creates/builds the
-Vitis platform and standalone application from the checked-in XSA.
+This builds the three HLS cores, imports all VHDL and XDC sources, recreates
+the block designs in dependency order, generates the HDL wrapper, builds the
+bitstream and exports the XSA, then creates and builds the Vitis platform and
+standalone application from that XSA.
 
 If the AMD tools are not on PATH, set their executable paths first:
 
@@ -27,18 +45,18 @@ export VITIS=/path/to/2025.2/Vitis/bin/vitis
 
 | Command | Result |
 | --- | --- |
-| `./setup.sh quick` | Recreate Vivado project and build Vitis using the checked-in XSA |
-| `./setup.sh all` | Full source-to-bitstream/XSA-to-ELF rebuild |
-| `./setup.sh vivado` | Recreate Vivado project only, ready for GUI editing |
-| `./setup.sh hardware` | Recreate and build hardware, export new XSA |
-| `./setup.sh software` | Create/build Vitis using the generated XSA if present, otherwise the checked-in XSA |
+| `./setup.sh all` (or `quick`, an alias) | Full source-to-bitstream/XSA-to-ELF rebuild |
+| `./setup.sh vivado` | Recreate the Vivado project only, ready for GUI editing |
+| `./setup.sh hardware` | Recreate and build hardware, export a new XSA |
+| `./setup.sh software` | Create/build Vitis from the XSA in `$IMU_BUILD_DIR` or the one named by `IMU_XSA` |
+| `./setup.sh check` | Detect installed tools without building anything |
 
 ### Windows (PowerShell)
 
 Run PowerShell from the repository root:
 
 ```powershell
-.\setup.ps1 quick
+.\setup.ps1 all
 ```
 
 If PowerShell blocks the script, allow scripts for this session only:
@@ -52,7 +70,7 @@ If Vivado and Vitis are not on `PATH`, provide their Windows executable paths:
 ```powershell
 $env:VIVADO = "C:\Xilinx\2025.2\Vivado\bin\vivado.bat"
 $env:VITIS = "C:\Xilinx\2025.2\Vitis\bin\vitis.bat"
-.\setup.ps1 quick
+.\setup.ps1 all
 ```
 
 The PowerShell script supports the same modes as `setup.sh`: `all`, `quick`,
@@ -69,14 +87,16 @@ $env:IMU_XSA = (Resolve-Path ".\.build\IMU_data_transmitter_wrapper.xsa").Path
 .\setup.ps1 software
 ```
 
-Outputs are in `.build/` by default:
+### Outputs
 
-- `vivado/IMU.xpr`: open in Vivado to edit the block design.
-- `IMU_data_transmitter_wrapper.xsa`: exported by the full hardware build.
-- `vitis/`: open as a Vitis workspace (platform DataFetcher, application DataTransmitter).
-- `vitis/DataTransmitter/build/DataTransmitter.elf`: compiled ARM application.
+- `Vivado/Vivado.xpr`: open in Vivado to edit the block designs. Setup refuses
+  to run while this folder exists; move it to a backup first.
+- `.build/` (or `IMU_BUILD_DIR`): HLS projects and IP (`ip/`), build logs,
+  timing/utilization reports and the exported `IMU_data_transmitter_wrapper.xsa`.
+- `.build/vitis/`: Vitis workspace (platform DataFetcher, application DataTransmitter).
+- `.build/vitis/DataTransmitter/build/DataTransmitter.elf`: compiled ARM application.
 
-Existing projects are never deleted or overwritten. Use a new directory for
+An existing Vitis workspace is never overwritten; use a new directory for
 another clean build:
 
 ```bash
@@ -88,11 +108,9 @@ $env:IMU_BUILD_DIR = "$PWD\.build\experiment"
 .\setup.ps1 all
 ```
 
-For software-only setup with a custom XSA, set `IMU_XSA` to its absolute path
-before running the `software` mode.
 Edit the tracked sources, not only the generated application copies.
-After block-design edits, export updated Tcl and XSA files before sharing;
-use a full build whenever hardware changes, not a stale checked-in XSA.
+After block-design edits, export updated Tcl files before sharing, and
+rebuild the hardware (a stale XSA does not match the new design).
 
 ## Acquire IMU data
 
@@ -105,7 +123,7 @@ Install PC dependencies in a Python environment:
 
 ```bash
 python3 -m pip install pyserial numpy matplotlib
-python3 PCFiles/DataRecorder.py --port /dev/ttyUSB1
+python3 PCFiles/acquisition/DataRecorder.py --port /dev/ttyUSB1
 ```
 
 Default IMU ODR: 833 Hz (both sensors). The PC tools measure the effective
@@ -116,32 +134,41 @@ Default UART: 4 Mbaud, 8N1. The updated firmware and Python decoder must be
 used together (19-byte packets with sequence and CRC16). Only one program
 can open the serial port at a time.
 
-Recorder keys: 1 idle hand, 2 square, 3 triangle, 4 circle, 5 stroke,
-6 idle table, Q quit. Three-second captures are stored under `Data/833Hz/`; older high-rate recordings remain untouched.
-incomplete captures are discarded. Use `DataVisualizer.py` for live
-readings and `CSVVisualizer.py` to browse recordings.
+Use the raw mode (SW1/SW0 = 00). Recorder keys: 1 idle, 2 square, 3 triangle,
+4 circle, 5 stroke, Esc cancel the batch, Q quit. Each capture (settle, before,
+three-second gesture, after) is stored as `Data/<shape>/<shape>_<timestamp>.csv`
+with a `.json` sidecar holding phases, rate and session; incomplete captures
+are discarded. `--repetitions` sets the target number of accepted recordings
+per shape (default 200). `CalibrationRecorder.py` records guided calibration
+sessions under `Data/calibration/`. Use `DataVisualizer.py` for live readings
+and `CSVVisualizer.py` to browse recordings.
 
 ## Filter analysis
 
-Run `IMU_Filter_Analysis_Freehand.m` in MATLAB with Signal Processing Toolbox.
-The default analysis input is `Data/833Hz/`. Start with `next_steps.txt` in the generated analysis output directory.
+Run `PCFiles/matlab/analyzeFilterSpecifications.m` in MATLAB from anywhere inside
+the repository (no extra toolbox). It reads `Data/` and writes its tables to
+`PCFiles/matlab/filter_specifications/`. The design coefficients and filter
+sources are in `PCFiles/matlab/MatlabFilters/`; the HLS cores use
+`VitisFiles/hls/FIR_coefficients.h` and `IIR_coefficients.h`.
+`analyzeSamplingSelection.m` documents the choice of the 833 Hz mode,
+`plotImuPipeline.m` plots the normalized network inputs, and
+`viewGestureReconstructions.m` is an interactive trajectory browser.
 Use only training/validation data for filter design and normalization;
-keep test recordings separate from the data directory used for design
-(`IMU_DATA_DIR` can select that directory).
+keep test recordings separate.
 
 ## DataHandler preprocessing hardware
 
-Open the existing `Vivado/Vivado.xpr` and the DataHandler block design.
-The source is `VivadoFiles/DataHandler.tcl`.
+Open `Vivado/Vivado.xpr` and the DataHandler block design.
+The source is `VivadoFiles/DataHandler.tcl` (filter selector:
+`VivadoFiles/filterSelector.tcl`).
 
-DataFetcher (5.208 MHz) -> SampleCDC -> Compensation -> HLS filter ->
-Decimation -> Normalization -> future NN buffer (125 MHz processing clock).
-The raw logger remains connected directly to DataFetcher. The HLS filter
-is not available yet: the current internal connection is a temporary
-compensated bypass, not an anti-aliased filtered path.
+DataFetcher (5.208 MHz) -> SampleCDC -> Compensation (HLS) -> FilterSelector
+(raw, FIR or IIR, chosen by `sel`) -> Decimation -> Normalization -> NN buffer
+(125 MHz processing clock). The raw logger remains connected directly to
+DataFetcher.
 
 All samples are packed AZ, AY, AX, GZ, GY, GX (MSB to LSB), signed 16 bits
-per channel. Compensation and the HLS filter use 6 fractional bits on
+per channel. Compensation and the HLS filters use 6 fractional bits on
 all axes, in m/s^2 or deg/s. Normalization outputs 12 fractional bits.
 Decimation retains valid sample indices 0,16,32,... (about 49 Hz).
 The normalizer uses fixed per-axis Q6 means and Q20 gains. The deployment
@@ -161,22 +188,19 @@ Set MU_AX through MU_GZ and K_AX through K_GZ on the Normalization
 block. The datapath rounds and saturates its 16-bit output. No status
 or overflow ports are exported. The XPM FIFO full/empty and reset-busy
 signals are used internally to control transfers.
-
-Insert FIR_lowpass between Compensation and Decimation, connect the
-same clock/reset, then wire out_data/out_valid to data_in/activate
-and data_out/data_ready to Decimation data_in/activate.
-A genuinely raw or compensated unfiltered comparison requires its own
-sampling strategy to avoid aliasing.
+A raw or compensated unfiltered comparison requires its own sampling
+strategy to avoid aliasing.
 
 ## IMU calibration and gravity compensation (HLS)
 
 `VitisFiles/hls/imu_compensate/` is a Vitis HLS block that applies the bias/scale calibration and the
-causal gravity compensation from `analyzeCalibratedIMU.py` / `analyzeFilterSpecifications.m`.
-It sits between `SampleCDC` and the FIR filters, in the 125 MHz `clk` domain, and uses the same
+causal gravity compensation from `PCFiles/dataset/analyzeCalibratedIMU.py` /
+`PCFiles/matlab/analyzeFilterSpecifications.m`.
+It sits between `SampleCDC` and the FIR/IIR filters, in the 125 MHz `clk` domain, and uses the same
 96-bit sample layout in and out (`AZ AY AX GZ GY GX`, int16 each).
 
 | port | direction | meaning |
-|---|---|---|
+| --- | --- | --- |
 | `data_in[95:0]` | in | raw sample from `SampleCDC/data_out` |
 | `data_in_ap_vld` | in | one-clock strobe, `SampleCDC/data_ready` (the "activate") |
 | `data_out[95:0]` | out | same layout: linear acceleration and bias-corrected rate, 1/64 (m/s^2 or deg/s) per LSB |
@@ -201,7 +225,8 @@ quiet-state recovery floor prevents permanent rejection. The correction time
 constant is 0.20 s in reliably quiet conditions and 0.35 s otherwise, reducing
 false gravity updates during motion while preserving startup recovery. The original stationary calibration is preserved in `calibration.json`. The current
 operating gyro bias is refined using robust gravity endpoint consistency across
-recorded gestures and stored in `calibration_operational.json` in the same folder.
+recorded gestures and stored in `calibration_operational.json` in the same folder
+(`AnalysisResults/calibrated_20261207_142139/`).
 Accelerometer calibration and strict online gyro bias tracking are unchanged.
 
 The arithmetic is plain C++ in `imu_compensate.cpp`: calibrate, trailing-window
@@ -210,8 +235,10 @@ with one Newton step (`v * (3 - |v|^2) / 2`), so there is no square root and no 
 are plain floor shifts except where an output is rounded. The constants block in `imu_compensate.cpp` is generated:
 
 ```bash
-# after every new calibration.json
-python3 PCFiles/imu_compensator.py --calibration AnalysisResults/<run>/calibration.json \
+# after every new calibration: regenerate the constants block, test vectors, and verify
+python3 PCFiles/dataset/analyzeCalibratedIMU.py --session Data/calibration/<session>
+python3 PCFiles/dataset/imu_compensator.py \
+    --calibration AnalysisResults/<run>/calibration_operational.json \
     --vectors <raw recording.csv> --verify Data/calibration/<session>
 
 # C simulation + synthesis (settings64.sh from the Vivado/Vitis install)
@@ -219,43 +246,25 @@ source <install>/Vitis/settings64.sh
 IMU_BUILD_DIR="$PWD/.build" IMU_HLS_CORE=imu_compensate vitis-run --mode hls --tcl scripts/setup_hls.tcl
 ```
 
-In the `DataHandler` block design, use the generated `.build/ip/imu_compensate` IP and use it in
-place of the RTL module:
+`setup.sh` builds this core automatically and `VivadoFiles/DataHandler.tcl` instantiates it as
+`xilinx.com:hls:imu_compensate:1.0` between `SampleCDC` and `FilterSelector`.
 
-```tcl
-create_bd_cell -type ip -vlnv xilinx.com:hls:imu_compensate:1.0 Compensation
-connect_bd_net [get_bd_pins SampleCDC/data_out]   [get_bd_pins Compensation/data_in]
-connect_bd_net [get_bd_pins SampleCDC/data_ready] [get_bd_pins Compensation/data_in_ap_vld]
-connect_bd_net [get_bd_pins SampleCDC/rst_out]    [get_bd_pins Compensation/ap_rst]
-connect_bd_net [get_bd_ports clk]                 [get_bd_pins Compensation/ap_clk]
-connect_bd_net [get_bd_pins Compensation/data_out]        [get_bd_pins Decimation/data_in]
-connect_bd_net [get_bd_pins Compensation/data_out_ap_vld] [get_bd_pins Decimation/activate]
-```
-
-`PCFiles/imu_compensator.py` is the bit-exact integer reference of the C++ (`--verify` compares it
+`PCFiles/dataset/imu_compensator.py` is the bit-exact integer reference of the C++ (`--verify` compares it
 with the floating-point estimator over a whole session). `test_data/` holds raw samples and the
 expected outputs the C simulation replays.
 
-### Final dataset preparation
+## Training data and classifier
 
-Run from the repository root:
+`PCFiles/dataset/exportTrainingData.py` caches the compensated, filtered and
+normalized windows of every recording in `Data/` as `trainingData_mixed/`
+(`dataset.npz` plus one archive per recording). Only the original data and the
+calibration are needed for this step; raw files are never modified. Gestures
+with samples at or near the sensor measurement limit are excluded from the
+derived dataset, and reconstructed legacy recordings are training-only. The
+split is not independent by person or recording campaign; do not interpret
+its results as cross-user generalization.
 
-```bash
-python3 PCFiles/prepareDataset.py
-python3 PCFiles/generateSyntheticData.py
-```
-
-The curated `.build/dataset.npz` uses the operational calibration and actual fixed-point
-compensator. Gestures with samples at or near the sensor measurement limit are
-excluded from the derived dataset; the raw files remain intact. Context-only
-near-limit captures and reconstructed legacy recordings are training-only.
-The generator creates `.build/synthetic_dataset.npz` and `.build/dataset_split.json`
-with a chronological 70/15/15 split per class on eligible genuine recordings.
-Only clean genuine training parents are augmented. Both derived datasets contain
-147 x 6 FIR and IIR Q6 inputs. The split is not independent by person or recording
-campaign; do not interpret its results as cross-user generalization.
-
-## O/A/S training dataset
+### O/A/S training dataset
 
 Original (O), augmented (A), and independent synthetic (S) recordings remain
 separate. A transforms one clean original training recording; S samples new
@@ -263,4 +272,4 @@ class-conditioned population motion, without an individual parent recording.
 The active mixture uses 475 clean O, 2,000 A and 7,000 S; the original-only
 validation set (299 recordings) is unchanged. The full A pool contains 4,000.
 See [training workflow](PCFiles/TRAINING.md) for setup, regeneration,
-model training and the selected 9,781-parameter geometric CNN.
+model training and the selected geometric CNN.

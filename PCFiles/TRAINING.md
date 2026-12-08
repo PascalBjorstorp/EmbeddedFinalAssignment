@@ -4,9 +4,9 @@ Use Python 3.11+ from the repository root. Install a PyTorch build suitable
 for your GPU, then the remaining requirements.
 
 ```bash
-python -m pip install -r PCFiles/training-requirements.txt
-python PCFiles/prepareTrainingMixture.py
-python PCFiles/trainGeometryClassifier.py --device auto
+python -m pip install -r PCFiles/classifier/training-requirements.txt
+python PCFiles/dataset/prepareTrainingMixture.py
+python PCFiles/classifier/trainGeometryClassifier.py --device auto
 ```
 
 Preparation downloads the exact tested processed A and S pools from the
@@ -18,7 +18,7 @@ Q6/Q12 windows and provenance, not the generated raw archives. To rebuild
 raw archives and rerun the novelty audit from original data on Linux:
 
 ```bash
-python PCFiles/prepareTrainingMixture.py --regenerate --jobs 8
+python PCFiles/dataset/prepareTrainingMixture.py --regenerate --jobs 8
 ```
 
 Run regeneration with no existing generated pool directories. Numerical
@@ -32,54 +32,48 @@ are unchanged. Reconstructed/flagged originals are excluded from training.
 Generated data are never used for validation. The novelty audit found zero
 exact duplicates or empirical near-copy threshold violations in the selected S.
 
-## Selected compact geometric CNN
+## Geometric CNN
 
-`models/geometry_classifier.npz` contains the selected floating-point
-spatial CNN (1,093 parameters, 6,096 conventional MACs per inference),
-channel scaler and class ordering. Seed 6 achieved 897/897 original
-validation predictions. It confirmed all 108 expected gestures
-(36 physical gestures × 3 filter modes), with exactly three target
-class entries per recording/mode and no confirmed wrong geometric
-classes. The minimum longest consecutive correct run was 34 predictions.
-The six common seeds improved from 99.59% to 99.68% isolated validation
-accuracy, from 646/648 to 648/648 detections at a 20-prediction
-confirmation threshold, and from 5 to 30 predictions in the shortest
-correct run. These are repeatedly used validation/calibration recordings,
-not an independent test.
+`classifier/models/geometry_classifier.npz` contains the 1,733-parameter
+CNN (11,408 MACs/inference), feature scaler, class order and confirmation
+thresholds. Six training seeds achieved 5,373/5,382 correct original
+validation predictions (99.83%). All 648 expected continuous detections
+were confirmed exactly once, with no incorrect geometric class entries
+and all 324 inter-gesture stroke–idle–stroke sequences preserved.
+Across all six seeds, the shortest correct run is 31 and the longest
+incorrect geometric run is 22 predictions. These are repeatedly used
+validation/calibration recordings, not an independent test.
 
-The input is a 147-sample compensated Q6 IMU window (approximately 49 Hz).
-`geometryFeatures.py` reconstructs each trajectory and selects 37 fixed
-time indices including endpoints. Resample those positions to 16 equally
-spaced arc-length points. The CNN channels are squared forward chord
-distances at lags 1, 2, 4 and 8, absolute path length in metres and
-squared closure distance. Squared distances are divided by
-max(path_length, 0.015 m)^2; endpoint indices clamp. No Gaussian smoothing,
-centering, logarithms, covariance or angle normalization are required.
+For each compensated Q6 window of 147 samples, reconstruct the 3D path,
+select 37 fixed time indices and resample to 16 equally spaced arc-length
+points. Six channels: squared forward chords at lags 1, 2, 4 and 8,
+path length in metres, squared closure. Divide squared distances by
+max(path_length, 0.015 m)^2; clamp endpoint indices. No Gaussian smoothing
+or coordinate centering. Standardize with checkpoint mean/std and clip ±10.
 
-Standardize each channel using checkpoint mean/std and clip to ±10.
-Conv1d 6→8 and 8→8 both use kernel 3, stride 1, zero padding 1 and ReLU.
-Average pooling (kernel/stride 4) and global maximum pooling concatenate
-to 40 values, followed by dense 40→16 (ReLU) and 16→5 (logits).
-Weights follow PyTorch Conv1d (output, input, kernel) and Linear
-(output, input) conventions. Use argmax; a PC/static-region decision FSM
-can confirm a new class after 20 consecutive identical predictions.
+Conv1d 6→12→12 (kernel 3, stride 1, zero padding 1, ReLU).
+Concatenate average pooling (kernel/stride 4) and global maximum pooling
+to 60 values; dense 60→16 (ReLU)→5 logits. PyTorch weight layout:
+Conv1d (output, input, kernel), Linear (output, input).
+Argmax, then confirm a candidate class after 27 consecutive predictions
+for square/triangle/circle or 10 for idle/stroke.
 
-Default training uses 3,200 updates and source quotas 6 O / 96 A / 26 S
-per batch. After source sampling, half of examples are independently
-shifted by one of −16, −8, +8 or +16 Q6 samples, using zero-motion
-padding; reconstruct geometry after shifting. This is explicit training
-augmentation, not new independent S data. Validation windows remain
-unchanged. Seed 6 retrained to identical weights and scaler on the
-tested GPU/software environment.
+Training: 4,000 updates; batch quotas 6 O / 96 A / 26 S. Keep 30% of
+windows unchanged, shift 45% by ±8 or ±16 samples, and truncate 25%
+by ±32, ±48, ±64 or ±80 samples with compensated-zero padding. Assign
+truncated geometric examples to stroke if the retained original path
+fraction is below 60%; otherwise retain their original label. These
+are training augmentations, not new independent S data. Validation
+windows are unchanged. The exported default seed retrained to identical
+weights and scaler on the tested GPU/software environment.
 
-A 257-entry mantissa LUT for square root and reciprocal and a 257-entry
-quarter-wave sine/cosine LUT, with 24 fractional table bits and 16-bit
-interpolation fraction, preserved all selected validation classifications
-and confirmed outputs in the numerical replay (60,006 windows).
-Remaining arithmetic was floating point: this is not bit-accurate
-fixed-point verification. Full metrics are in
-`models/geometry_classifier_metrics.json`. FPGA synthesis and resource
-measurements are still required.
+A 257-entry mantissa square-root/reciprocal LUT and quarter-wave sine LUT
+(24 fractional table bits, 16 interpolation fraction bits) changed one
+of 360,036 raw predictions across all six models and 60,006 windows.
+No continuous predictions or confirmed transitions changed. Remaining
+arithmetic was floating point: full fixed-point verification and
+FPGA synthesis are still required. See
+`classifier/models/geometry_classifier_metrics.json` for aggregate metrics.
 
 For SNN work, install `SNN/requirements.txt` as well:
 

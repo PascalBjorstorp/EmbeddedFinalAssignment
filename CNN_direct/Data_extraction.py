@@ -29,7 +29,7 @@ def load_data(mode="FIR", split=None, return_metadata=False, dataset_path=None):
         raise ValueError("Choose one preprocessing mode for validation.")
     path = Path(dataset_path) if dataset_path is not None else DATA_PATH
     if not path.is_file():
-        raise FileNotFoundError(f"Dataset archive not found: {path}. Run python PCFiles/prepareTrainingMixture.py from the repository root.")
+        raise FileNotFoundError(f"Dataset archive not found: {path}. Run python PCFiles/dataset/prepareTrainingMixture.py from the repository root.")
     # Validate lineage, source counts and fixed split with the same reader as SNN.
     source = None if path.resolve() == ORIGINAL_DATA_PATH.resolve() else SourceDataset(path)
     if source is not None and source.mixture is None:

@@ -1,5 +1,5 @@
 // C simulation testbench: replays raw samples through imu_compensate() and compares every output
-// with the bit-exact Python model (PCFiles/imu_compensator.py --vectors).
+// with the bit-exact Python model (PCFiles/dataset/imu_compensator.py --vectors).
 //
 //   tb_imu_compensate [imu_comp_in.txt imu_comp_expected.txt]
 //

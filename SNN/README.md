@@ -25,7 +25,7 @@ Use Python 3.11 or newer. Install a PyTorch build for the accelerator you intend
 
 ```bash
 python -m pip install -r SNN/requirements.txt
-python3 PCFiles/exportTrainingData.py
+python3 PCFiles/dataset/exportTrainingData.py
 python SNN/search.py --config SNN/configs/smoke_test.yaml --device auto
 python SNN/search.py --config SNN/configs/broad_search.yaml --device auto --trials 250
 python SNN/search.py --config SNN/configs/broad_search.yaml --device auto --trials 250 --resume
