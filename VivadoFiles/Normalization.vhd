@@ -24,10 +24,12 @@ use ieee.numeric_std.all;
 
 entity normalizer is
     generic (
-        MU_AX : integer := 0; MU_AY : integer := 0; MU_AZ : integer := 0;
-        MU_GX : integer := 0; MU_GY : integer := 0; MU_GZ : integer := 0;
-        K_AX : positive := 1048576; K_AY : positive := 1048576; K_AZ : positive := 1048576;
-        K_GX : positive := 1048576; K_GY : positive := 1048576; K_GZ : positive := 1048576
+        -- Q6 means from the recorded, decimated FIR stream. The Q20 gains
+        -- keep the measured FIR and IIR peaks within +/-6 in Q12 output units.
+        MU_AX : integer := -2; MU_AY : integer := -12; MU_AZ : integer := 0;
+        MU_GX : integer := 6; MU_GY : integer := 15; MU_GZ : integer := 3;
+        K_AX : positive := 277691; K_AY : positive := 583555; K_AZ : positive := 298925;
+        K_GX : positive := 24474; K_GY : positive := 25947; K_GZ : positive := 21793
     );
     port (
         clk        : in  std_logic;

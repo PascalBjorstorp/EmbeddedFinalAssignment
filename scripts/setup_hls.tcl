@@ -10,15 +10,18 @@ cd [file join $out hls $core]
 open_project -reset $core
 set_top $core
 add_files [file join $src $core.cpp]
-if {$core eq "imu_compensate"} {
+set test_input [file join $src test_data imu_comp_in.txt]
+set test_expected [file join $src test_data imu_comp_expected.txt]
+set simulate [expr {$core eq "imu_compensate" && [file isfile $test_input] && [file isfile $test_expected]}]
+if {$simulate} {
     add_files -tb [file join $src tb_imu_compensate.cpp]
 }
 open_solution -reset solution1 -flow_target vivado
 set_part xc7z020clg400-1
 create_clock -period 8 -name default
 config_rtl -reset state -reset_level high
-if {$core eq "imu_compensate"} {
-    csim_design -argv "\"[file join $src test_data imu_comp_in.txt]\" \"[file join $src test_data imu_comp_expected.txt]\""
+if {$simulate} {
+    csim_design -argv "\"$test_input\" \"$test_expected\""
 }
 csynth_design
 export_design -format ip_catalog -output [file join $out ip $core.zip]

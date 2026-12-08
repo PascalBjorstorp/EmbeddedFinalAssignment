@@ -144,8 +144,11 @@ All samples are packed AZ, AY, AX, GZ, GY, GX (MSB to LSB), signed 16 bits
 per channel. Compensation and the HLS filter use 6 fractional bits on
 all axes, in m/s^2 or deg/s. Normalization outputs 12 fractional bits.
 Decimation retains valid sample indices 0,16,32,... (about 49 Hz).
-The normalizer uses fixed means and reciprocal standard deviations;
-default constants are identity placeholders. Fit only on training data:
+The normalizer uses fixed per-axis Q6 means and Q20 gains. The deployment
+profile in `VivadoFiles/Normalization.vhd` scales the recorded FIR and IIR
+outputs to approximately ±6. Its fitted parameters are listed in
+`AnalysisResults/imu_pipeline/normalizer_fit.csv`. For a train-only
+standardization experiment, derive a separate set of constants:
 
 ```matlab
 mu = mean(X_train,1);

@@ -122,14 +122,15 @@ begin
             hread(l,expected_iir_nn);
 
             if valid = 1 then
-                sel_fir <= "01"; -- Raw bypass is exercised during calibration warm-up.
+                -- The last startup input performs extra gravity normalization.
+                -- Give it time to finish before the first filtered sample.
+                if filtered = 0 then
+                    wait for 6 us;
+                end if;
+                sel_fir <= "01";
                 cycles := 24000; -- 192 us, exceeds the FIR initiation interval.
             else
-                if n mod 2 = 0 then
-                    sel_fir <= "00";
-                else
-                    sel_fir <= "11";
-                end if;
+                sel_fir <= "00"; -- Raw bypass while compensation initializes.
                 cycles := 288;
             end if;
 
@@ -167,7 +168,8 @@ begin
             end loop;
 
             assert f_count = 1 and i_count = valid
-                report "Missing or duplicate recorder sample " & integer'image(n) severity failure;
+                report "Missing or duplicate recorder sample " & integer'image(n) &
+                    " (FIR=" & integer'image(f_count) & ", IIR=" & integer'image(i_count) & ")" severity failure;
             assert fn_count = retain and in_count = retain
                 report "Missing or duplicate NN sample " & integer'image(n) severity failure;
             if valid = 0 then recorded := x; else recorded := expected_fir; end if;

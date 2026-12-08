@@ -8,7 +8,7 @@ entity imu_window is
     generic (
         G_NUM_CHANNELS : positive := 6;
         G_DATA_WIDTH   : positive := 16;
-        G_WINDOW_SIZE  : positive := 128;
+        G_WINDOW_SIZE  : positive := 147; -- About 3 s at 783.58 Hz / 16.
         G_STRIDE       : positive := 1;
         G_BUFFER_SIZE  : positive := 512
     );

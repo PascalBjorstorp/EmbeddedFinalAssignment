@@ -14,6 +14,7 @@ import numpy as np
 from scipy import signal
 
 from imu_compensator import Compensator
+from imu_hardware_settings import normalize_q12
 from testDataHandler import coefficients, DEFAULT_CAL, calibration_constants
 from DataRecorder import DATA_DIR, CSV_COLUMNS, SHAPES
 
@@ -79,13 +80,18 @@ def extract(item):
             path.name, rate, [k+c["N0"] for k in first])
 
 
+def recording_quality(raw, lo, hi):
+    near_rail = np.any(np.abs(raw.astype(np.int32)) >= 32700, axis=1)
+    gesture = int(np.count_nonzero(near_rail[lo:hi]))
+    return gesture, int(np.count_nonzero(near_rail)) - gesture
+
+
 def extract_checked(item):
     path = item[0]
     meta = json.loads(path.with_suffix(".json").read_text())
     raw = np.loadtxt(path, delimiter=",", skiprows=1)[:, 1:]
     lo, hi = (meta["phases"][1][k] for k in ("first_row", "end_row_exclusive"))
-    gesture_near_rail = int(np.count_nonzero(np.any(np.abs(raw[lo:hi]) >= 32700, axis=1)))
-    context_near_rail = int(np.count_nonzero(np.any(np.abs(raw) >= 32700, axis=1))) - gesture_near_rail
+    gesture_near_rail, context_near_rail = recording_quality(raw, lo, hi)
     result = extract(item)
     # Keep raw data intact. Exclude potentially clipped gestures from curated input;
     # context-only saturation is training-only, never a validation/test example.
@@ -103,11 +109,6 @@ def normalization(train_q6):
     if np.any((k < 1) | (k > 2**31-1)):
         raise ValueError("Normalization gains exceed VHDL integer range")
     return mu, k
-
-
-def normalize_q12(x, mu, k):
-    p = (np.asarray(x, dtype=np.int64)-mu)*k
-    return np.clip(np.sign(p)*((np.abs(p)+8192)//16384), -32768, 32767).astype(np.int16)
 
 
 def main():

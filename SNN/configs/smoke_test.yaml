@@ -1,0 +1,11 @@
+kind: smoke
+results: SNN/results/smoke-mixed
+training:
+  epochs: 4
+  min_epochs: 2
+  patience: 4
+  scheduler: false
+baselines:
+  - {family: fc, widths: [8], learning_rate: 0.003, batch_size: 64}
+  - {family: conv, widths: [8], kernel: 5, stride: 2, learning_rate: 0.003, batch_size: 64}
+  - {family: recurrent, widths: [8], learning_rate: 0.003, batch_size: 64}

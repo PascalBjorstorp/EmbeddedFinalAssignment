@@ -1,0 +1,29 @@
+kind: targeted
+results: SNN/results/targeted-mixed
+source: SNN/results/broad-mixed
+shortlist: 20
+trials: 70
+sampler_seed: 42
+training: {epochs: 75, min_epochs: 10, patience: 12}
+pruning: {enabled: true, startup_trials: 5}
+local_space:
+  rate_scale: [1, 2, 3, 4, 6, 8]
+  steps_per_sample: [1, 2, 4, 8]
+  tau_ms: [20, 40, 80, 150, 300, 500, 1000]
+  threshold: [0.5, 1.0, 1.5, 2.0]
+  readout: [spike_count, membrane_sum, membrane_mean, membrane_final, membrane_max, integrator]
+  learning_rate: [0.0001, 0.0003, 0.001, 0.003]
+local_architectures:
+  fc:
+    layers: [1, 2, 3, 4]
+    widths: [8, 16, 24, 32, 48, 64, 96, 128, 192, 256]
+  conv:
+    layers: [1, 2, 3, 4]
+    widths: [8, 16, 24, 32, 48, 64, 96, 128]
+    kernel: [3, 5, 7, 9, 15]
+    dilation: [1, 2, 4]
+    stride: [1, 2]
+    classifier_width: [0, 16, 32, 64, 128]
+  recurrent:
+    layers: [1, 2]
+    widths: [8, 16, 24, 32, 48, 64, 96, 128]

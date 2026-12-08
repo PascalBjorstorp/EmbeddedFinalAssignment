@@ -1,0 +1,3 @@
+__pycache__/
+results/
+!configs/recordings_70_30.json
