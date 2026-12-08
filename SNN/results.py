@@ -134,9 +134,10 @@ def aggregate(rows):
                    for field, values in metrics.items()
                    for fn, extra in (("mean", {}), ("std", {"ddof": int(len(runs) > 1)}))}
         first = runs[0][0]
+        variant = {"variant": first["config"]["variant"]} if "variant" in first["config"] else {}
         results.append({"model": model[:12], "mode": mode, "family": first["config"]["family"],
                         "seeds": len({row["config"]["seed"] for row, _ in runs}),
-                        "parameters": first["complexity"]["parameters"], **summary})
+                        "parameters": first["complexity"]["parameters"], **variant, **summary})
     return sorted(results, key=lambda row: -row["macro_f1_mean"])
 
 
@@ -170,7 +171,7 @@ def refresh_tables(directory, kind):
     write_csv(directory / "leaderboard.csv", list(map(flatten_trial, ranked)))
     write_csv(directory / "pareto_front.csv", list(map(flatten_trial, front)))
     if not ranked:
-        return
+        return ranked
     save_json(directory / "selection.json", {
         "best_macro_f1": ranked[0]["id"],
         "best_worst_case_macro_f1": max(ranked, key=worst_f1)["id"],
@@ -181,7 +182,8 @@ def refresh_tables(directory, kind):
                                         + t["complexity"]["weight_bytes_int16"])["id"],
         "pareto_candidates": [row["id"] for row in front],
     })
-    if kind in {"robustness", "preprocessing"}:
+    if kind in {"robustness", "preprocessing", "controlled"}:
         write_csv(directory / f"{kind}.csv", aggregate(ranked))
     if kind == "robustness":
         save_json(directory / "rank_consistency.json", rank_consistency(ranked))
+    return ranked

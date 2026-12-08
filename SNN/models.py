@@ -7,6 +7,7 @@ from torch import nn
 from torch.nn import functional as F
 
 FAMILIES = ("fc", "conv", "recurrent")
+CONV_LAYER_TYPES = ("conv", "pointwise")
 READOUTS = ("spike_count", "membrane_sum", "membrane_mean", "membrane_final",
             "membrane_max", "integrator")
 
@@ -98,12 +99,14 @@ class SNN(nn.Module):
         self.specs = []
         self.transforms, self.neurons = nn.ModuleList(), nn.ModuleList()
         widths = config["widths"]
+        layer_types = config.get("layer_types", ["conv"] * len(widths))
         for layer, width in enumerate(widths + ([config["classifier_width"]]
                                                 if config["classifier_width"] else [])):
-            if config["family"] == "conv" and layer < len(widths):
+            if config["family"] == "conv" and layer < len(widths) and layer_types[layer] == "conv":
                 kernel, dilation, stride = (config[name] for name in ("kernel", "dilation", "stride"))
                 transform = nn.Conv1d(incoming, width, kernel, stride=stride, dilation=dilation)
             else:
+                # Pointwise layers mix channels at each time step and retain a LIF stage.
                 kernel = dilation = stride = 1
                 transform = nn.Linear(incoming, width)
             recurrent = config["family"] == "recurrent"
