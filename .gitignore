@@ -37,3 +37,8 @@ Vivado
 
 # Operational IMU calibration, required to reproduce the HLS constants.
 !AnalysisResults/calibrated_20261207_142139/calibration_operational.json
+
+
+# Generated CNN models, plots, and experiment results
+CNN_direct/results/
+
