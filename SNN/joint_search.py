@@ -162,7 +162,9 @@ def execute(args,cfg,dataset,out,manifest):
                   'layers':[x['type'] for x in r['config']['layers']],'epoch':r['best_epoch']} for r in sorted(completed,key=rank)[:5]]
         # Exact completed work; upper bound shrinks as promotion decisions become known.
         actual=earlier_actual
-        stage2_count=len(decisions.get('1',ids))
+        stage2_count = len(decisions.get(
+            '1', ids[:cfg['stages']['stage1_max']]
+        ))
         stage3_count=len(decisions.get('2',range(min(stage2_count,finalists))))
         max_budget=len(ids)*epochs[0]+stage2_count*(epochs[1]-epochs[0])+stage3_count*(epochs[2]-epochs[1])
         delta=epochs[stage-1]-(epochs[stage-2] if stage>1 else 0)
@@ -174,7 +176,7 @@ def execute(args,cfg,dataset,out,manifest):
                    'stage_progress':resolved/max(stage_slots,1) if stage_slots else 1.,'actual_epochs':actual,'max_epoch_budget':max_budget,'resolved_epoch_slots':earlier_resolved+resolved,
                    'budget_final':str(2) in decisions,'initial_candidates':len(ids),'decisions':{k:len(v) for k,v in decisions.items()},
                    'elapsed_seconds':time.monotonic()-started,'device':str(device),'top':leaders,'current':current,
-                   'stage_labels':[f'Screen · ≥{minimum:.0%}',f'Rank · top {finalists}',f'Final · {epochs[2]} epochs']})
+                   'stage_labels':[f"Top {cfg['stages']['stage1_max']} · >{minimum:.0%}",f'Rank · top {finalists}',f'Final · {epochs[2]} epochs']})
     try:
         for stage in (1,2,3):
             eligible=ids if stage==1 else decisions[str(stage-1)]
@@ -207,7 +209,25 @@ def execute(args,cfg,dataset,out,manifest):
                 publish('Finished '+id)
                 if 'validation' in row: print(f"  mean {row['validation']['macro_f1']:.4f}, worst {row['validation']['worst_macro_f1']:.4f}",flush=True)
             ranked=sorted((r for r in done if 'validation' in r),key=rank)
-            promote=([r['id'] for r in ranked if r['validation']['macro_f1']>=minimum] if stage==1 else [r['id'] for r in ranked[:finalists]] if stage==2 else [r['id'] for r in ranked])
+            if stage == 1:
+                qualified = [
+                    r for r in ranked
+                    if r['validation']['macro_f1'] > minimum
+                ]
+
+                promote = [
+                    r['id'] for r in qualified[:cfg['stages']['stage1_max']]
+                ]
+
+            elif stage == 2:
+                promote = [
+                    r['id'] for r in ranked[:finalists]
+                ]
+
+            else:
+                promote = [
+                    r['id'] for r in ranked
+                ]
             decisions[str(stage)]=promote; save_json(state_path,decisions); tables(out,plan,decisions)
             publish(f'Stage {stage} complete — {len(promote)} '+('promoted' if stage<3 else 'finalists'))
         publish('Sweep complete'); print(f'Finished. Results: {out}',flush=True)
