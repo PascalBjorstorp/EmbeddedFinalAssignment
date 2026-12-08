@@ -60,3 +60,9 @@ python SNN/search.py --config SNN/configs/mixture_search.yaml --device cuda
 ```
 
 The other SNN configurations remain available. See [SNN README](../SNN/README.md).
+
+For the staged joint search, use the same source-aware sampler explicitly:
+
+```bash
+python SNN/joint_search.py --dataset .build/trainingData_OAS/dataset.npz --results SNN/results/joint-oas --device cuda
+```

@@ -6,7 +6,7 @@ import torch
 from dataset import MIXED
 from models import SNN
 from metrics import complexity
-from train import seed_training, loader, mode_loaders, _epoch, evaluate_modes, save_json, _checkpoint
+from train import seed_training, training_loader, training_weights, mode_loaders, _epoch, evaluate_modes, save_json, _checkpoint
 
 
 def atomic_torch(path, value):
@@ -37,8 +37,8 @@ def run_stage(config,dataset,cache,device,runtime,directory,stage,start,end,on_e
     scheduler=torch.optim.lr_scheduler.ReduceLROnPlateau(optimizer,mode='max',factor=.5,patience=2) if runtime['scheduler'] else None
     weights=None
     if runtime['class_weighting']:
-        counts=torch.bincount(train.tensors[1],minlength=len(dataset.classes)).float()
-        weights=(counts.sum()/(len(counts)*counts)).to(device)
+        _,sampler,_=training_loader(train,dataset,config,device,runtime['workers'])
+        weights=training_weights(train,dataset,sampler,device)
     latest=directory/'latest.pt'; history=[]; best=None; best_state=None; elapsed_total=0.; peak=None
     if latest.exists():
         saved=torch.load(latest,map_location='cpu',weights_only=True)
@@ -58,14 +58,14 @@ def run_stage(config,dataset,cache,device,runtime,directory,stage,start,end,on_e
         tick=time.monotonic()
         # Per-epoch deterministic shuffle/dropout; resume does not depend on RNG from earlier epochs.
         seed_training(config['seed']+epoch)
-        batches=loader(train,{**config,'seed':config['seed']+epoch},device,runtime['workers'],shuffle=True)
+        batches,sampler,train_count=training_loader(train,dataset,{**config,'seed':config['seed']+epoch},device,runtime['workers'])
         train_metrics=_epoch(model,batches,dataset.classes,device,optimizer=optimizer,weights=weights,clip=runtime['grad_clip'])
         train_seconds=time.monotonic()-tick
         val=evaluate_modes(model,validation,dataset.classes,device,weights=weights,activity=True)
         seconds=time.monotonic()-tick; elapsed_total+=seconds
         row={'epoch':epoch,'train':train_metrics,'validation':val,'seconds':seconds,
-             'windows_per_second':(len(train)+sum(len(x.dataset) for x in validation.values()))/seconds,
-             'training_windows_per_second':len(train)/train_seconds,'learning_rate':optimizer.param_groups[0]['lr']}
+             'windows_per_second':(train_count+sum(len(x.dataset) for x in validation.values()))/seconds,
+             'training_windows_per_second':train_count/train_seconds,'source_draws':None if sampler is None else sampler.audit(),'learning_rate':optimizer.param_groups[0]['lr']}
         history.append(row)
         if best is None or ranking(val)>ranking(best['validation']):
             best=row; best_state=cpu_state(model)
