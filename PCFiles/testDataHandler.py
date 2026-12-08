@@ -15,7 +15,7 @@ from imu_compensator import Compensator, derive, GENERATED, emit_constants
 ROOT = Path(__file__).resolve().parents[1]
 HLS = ROOT / "VitisFiles/hls"
 DEFAULT_DATA = ROOT / "Data/calibration/session_20261207_133712_850869/gesture/filter_circle_01/filter_circle_01_20261207_140304_864399.csv"
-DEFAULT_CAL = ROOT / "AnalysisResults/calibrated_20261207_142139/calibration.json"
+DEFAULT_CAL = ROOT / "AnalysisResults/calibrated_20261207_142139/calibration_operational.json"
 
 
 def coefficients(filename, name):

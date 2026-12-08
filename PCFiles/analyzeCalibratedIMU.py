@@ -146,7 +146,7 @@ def dwell_gate(wr,ar,mag,fs,wt,at,mt,dwell):
 
 
 @njit
-def propagate(a,w,gyro,fs,gate,strict,tau,init_n,confidence_features):
+def propagate(a,w,gyro,fs,gate,strict,tau,init_n,confidence_features,motion_tau):
     """Body-frame gravity, midpoint gyro, normalized first-order cross product.
 
     During initialization gravity is estimated by gyro-aligning acceleration samples. Warmup samples are flagged invalid
@@ -167,6 +167,7 @@ def propagate(a,w,gyro,fs,gate,strict,tau,init_n,confidence_features):
         g+=a[i]
     g/=np.linalg.norm(g)
     gain=1-np.exp(-1/(fs*tau)) if tau>0 else 0.
+    motion_gain=1-np.exp(-1/(fs*motion_tau)) if motion_tau>0 else 0.
     bgain=1-np.exp(-1/(fs*30.))
     # Backfill warmup with NaN rather than claim causal output before init.
     for i in range(init_n):
@@ -185,9 +186,10 @@ def propagate(a,w,gyro,fs,gate,strict,tau,init_n,confidence_features):
             conf=max(0.,1-(wr/16)**2)*max(0.,1-(ar/.10)**2)
             conf*=max(0.,1-((mean_n2-1)/.16)**2)
             conf*=max(0.,1-((an*an-1)/.16)**2)*max(0.,1-(e/.10)**2)
-            if gate[i] and wr<4 and ar<.025 and mag<.02:
+            quiet=gate[i] and wr<4 and ar<.025 and mag<.02
+            if quiet:
                 conf=max(conf,1. if i<round(2.5*fs) else .05)
-            g+=gain*conf*(target-g)
+            g+=(gain if quiet else motion_gain)*conf*(target-g)
             g/=np.linalg.norm(g)
         grav[i]=g
         out[i]=a[i]-g
@@ -221,13 +223,13 @@ def gate_scores(records,settings):
     return np.mean(rates,axis=0)
 
 
-def apply(rec,gyro,settings,tau,init_s,adaptive=True):
+def apply(rec,gyro,settings,tau,init_s,adaptive=True,motion_tau=None):
     fs=rec["fs"]; a,w=rec["a"],rec["w"]
     gate=gate_for(rec,settings)
     strict=dwell_gate(*rec["features"],fs,.4,.008,.015,.7) if adaptive else np.zeros(len(a),bool)
     n0=max(2,round(init_s*fs))
     if n0>=len(a): raise ValueError("Capture too short for initialization")
-    linear,gravity,wc=propagate(a,w,gyro,fs,gate,strict,tau,n0,np.ascontiguousarray(np.column_stack((*rec["features"],np.sum(rolling(a,round(.25*fs))**2,axis=1)))))
+    linear,gravity,wc=propagate(a,w,gyro,fs,gate,strict,tau,n0,np.ascontiguousarray(np.column_stack((*rec["features"],np.sum(rolling(a,round(.25*fs))**2,axis=1)))),motion_tau if motion_tau is not None else tau)
     return linear,gravity,wc,gate,strict,n0
 
 

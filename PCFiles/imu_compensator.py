@@ -74,13 +74,14 @@ def derive(cal):
     c["BW0"] = [rnd(b * 2**16) for b in cal["gyro_bias_counts"]]                  # bias state start, Q.16 counts
     c["KW"] = rnd(W_LSB * math.pi / 180 / fs / 16 * 2**42)                        # rad per 1/16 count, Q.42
     c["PG"] = rnd(2 * (1 - math.exp(-1 / (fs * cal["gravity_tau_s"]))) * 2**23)   # 2 * accel pull gain, Q.23
+    c["MPG"] = rnd(2 * (1 - math.exp(-1 / (fs * cal.get("gravity_motion_tau_s", cal["gravity_tau_s"])))) * 2**23)
     c["BG"] = rnd((1 - math.exp(-1 / (fs * cal["gyro_bias_tau_s"]))) * 2**30)     # gyro bias gain, Q.30
     c["KA"] = rnd(A_LSB * G * 2**OUT_FRAC * 2**20)                                # output LSB per count, Q.20
     c["GG"] = rnd(G * 2**OUT_FRAC * 2**7)                                         # output LSB per g, Q.7
     c["WD"] = rnd(W_LSB * 2**OUT_FRAC * 2**17)                                    # output LSB per count, Q.17
     c["UA"] = rnd(A_LSB * 2**29)                                                  # g per count on a Q.23 vector, Q.6
     c["IS"] = rnd(8 * A_LSB / c["N0"] * 2**36)                                    # sum of N0 coarse counts -> Q.23 g, Q.13
-    for name in ("KW", "PG", "BG", "KA", "GG", "WD", "UA", "IS"):
+    for name in ("KW", "PG", "MPG", "BG", "KA", "GG", "WD", "UA", "IS"):
         fit(c[name], 18)                                                          # B operand of the multiplier
     a8, w4 = 8 * A_LSB, 4 * W_LSB                                                 # accel / gyro are stored coarse
     c["D"], c["LIM"] = [], []
@@ -246,7 +247,7 @@ class Compensator:
                     conf = q15mul(conf, confidence_factor(innovation, c, 4))
                     if quiet:
                         conf = max(conf, 32768 if self.idx < c["RECOVERY"] else 1638)
-                    gain = q15mul(c["PG"], conf)
+                    gain = q15mul(c["PG"] if quiet else c["MPG"], conf)
                     v = [fit(v[i] + ((dsp((measured[i]-v[i]) >> 1, gain) + 2**22) >> 23), 25) for i in range(3)]
 
         if v:
@@ -288,7 +289,7 @@ def emit_constants(path, c, calibration_name):
             f"static const int DWELL[2] = {{{c['D'][0]}, {c['D'][1]}}};   // stationary samples to open the gate / bias tracking\n"
             + decl("ACCEL_SCALE", c["SA"]) + decl("ACCEL_OFFSET", c["CA"])
             + decl("GYRO_NOMINAL", c["BWI"]) + decl("GYRO_BIAS_START", c["BW0"])
-            + decl("GYRO_STEP", c["KW"]) + decl("PULL_GAIN", c["PG"]) + decl("BIAS_GAIN", c["BG"])
+            + decl("GYRO_STEP", c["KW"]) + decl("PULL_GAIN", c["PG"]) + decl("MOTION_PULL_GAIN", c["MPG"]) + decl("BIAS_GAIN", c["BG"])
             + decl("ACCEL_MS2", c["KA"]) + decl("GRAVITY_MS2", c["GG"]) + decl("GYRO_DPS", c["WD"])
             + decl("ACCEL_UNIT", c["UA"]) + decl("INIT_UNIT", c["IS"])
             + "// squared limits of [gate, bias tracking]: gyro energy, accel variation, |sum a|^2 low / high\n"
@@ -342,7 +343,7 @@ def verify(cal, session):
         outs = [model.sample(tuple(int(v) for v in r)) for r in z]
         a, w = A.physical(np.column_stack((np.zeros(len(z)), z)), cc)
         rec = dict(fs=fs, a=a, w=w, features=A.features(a, w, gyro, fs))
-        lin, _, wc, gate, strict, _ = A.apply(rec, gyro, settings, cal["gravity_tau_s"], INIT_S, True)
+        lin, _, wc, gate, strict, _ = A.apply(rec, gyro, settings, cal["gravity_tau_s"], INIT_S, True, cal.get("gravity_motion_tau_s", cal["gravity_tau_s"]))
         ix = np.array([i for i, o in enumerate(outs) if o])
         la = np.array([outs[i][0][:3] for i in ix]) / 2**OUT_FRAC
         lw = np.array([outs[i][0][3:] for i in ix]) / 2**OUT_FRAC

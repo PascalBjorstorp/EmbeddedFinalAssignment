@@ -34,3 +34,6 @@ Vivado
 !Data/stroke/*.json
 !Data/idle/*.json
 !Data/guided/**/*.json
+
+# Operational IMU calibration, required to reproduce the HLS constants.
+!AnalysisResults/calibrated_20261207_142139/calibration_operational.json

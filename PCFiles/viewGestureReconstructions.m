@@ -320,10 +320,10 @@ function c=calibrationLocal()
 % Identical measured parameters to analyzeFilterSpecifications.m.
 cal.accelBiasCounts=[247.739968499555 -333.978040923928 22.684732356725];
 cal.accelScale=[0.996861083255453 0.994021695218374 0.997366236802380];
-cal.gyroBias_dps=[0.880116593001003 -0.034827360339014 -0.136583090312585];
+cal.gyroBias_dps=[0.74779467 -0.00649019 -0.21806658];
 cal.window_s=0.25; cal.dwell_s=0.30;
 cal.gyroRMS_dps=8; cal.accelVariation_g=0.05; cal.accelNormTolerance_g=0.04;
-cal.gravityTau_s=0.20; cal.gyroBiasTau_s=30;
+cal.gravityTau_s=0.20; cal.gravityMotionTau_s=0.35; cal.gyroBiasTau_s=30;
 cal.biasGyroRMS_dps=0.4; cal.biasAccelVariation_g=0.008;
 cal.biasAccelNormTolerance_g=0.015; cal.biasDwell_s=0.7;
 cal.pilotInit_s=0.20; cal.continuousInit_s=1.0;
@@ -355,7 +355,7 @@ function [X,gate,startRest,n0]=compensateLocal(raw,fs,c,g0,init_s)
     end
     assert(norm(g)>1e-8,'Gravity initialization indeterminate.'); g=g/norm(g);
     X=nan(n,6); bias=c.gyroBias_dps;
-    gain=1-exp(-1/(fs*c.gravityTau_s)); bgain=1-exp(-1/(fs*c.gyroBiasTau_s));
+    gain=1-exp(-1/(fs*c.gravityTau_s)); motionGain=1-exp(-1/(fs*c.gravityMotionTau_s)); bgain=1-exp(-1/(fs*c.gyroBiasTau_s));
     for i=n0+1:n
         if strict(i), bias=bias+bgain*(w(i,:)-bias); end
         omega=(0.5*(w(i,:)+w(i-1,:))-bias)*(pi/180/fs);
@@ -366,10 +366,12 @@ function [X,gate,startRest,n0]=compensateLocal(raw,fs,c,g0,init_s)
             conf=max(0,1-(wr(i)/16)^2)*max(0,1-(ar(i)/.10)^2) ...
                 *max(0,1-((sum(am(i,:).^2)-1)/.16)^2) ...
                 *max(0,1-((an^2-1)/.16)^2)*max(0,1-(norm(target-g)/.10)^2);
-            if gate(i) && wr(i)<4 && ar(i)<.025 && mag(i)<.02
+            quiet=gate(i) && wr(i)<4 && ar(i)<.025 && mag(i)<.02;
+            if quiet
                 if i-1<round(2.5*fs), conf=1; else, conf=max(conf,.05); end
             end
-            g=g+gain*conf*(target-g); g=g/norm(g);
+            if quiet, k=gain; else, k=motionGain; end
+            g=g+k*conf*(target-g); g=g/norm(g);
         end
         X(i,:)=[(a(i,:)-g)*g0,w(i,:)-bias];
     end

@@ -194,8 +194,12 @@ Gravity correction uses a Q15 confidence derived from the trailing gyro energy,
 acceleration variance, mean acceleration norm, instantaneous acceleration norm,
 and disagreement with the gyro-propagated direction. During the first 2.5 seconds,
 the original quiet-state gate can restore full correction; thereafter a small
-quiet-state recovery floor prevents permanent rejection. The static calibration
-and strict gyro bias tracking are unchanged.
+quiet-state recovery floor prevents permanent rejection. The correction time
+constant is 0.20 s in reliably quiet conditions and 0.35 s otherwise, reducing
+false gravity updates during motion while preserving startup recovery. The original stationary calibration is preserved in `calibration.json`. The current
+operating gyro bias is refined using robust gravity endpoint consistency across
+recorded gestures and stored in `calibration_operational.json` in the same folder.
+Accelerometer calibration and strict online gyro bias tracking are unchanged.
 
 The arithmetic is plain C++ in `imu_compensate.cpp`: calibrate, trailing-window
 sums and gate, gyro bias, gravity propagate/correct, output. The gravity vector is renormalised
@@ -228,3 +232,22 @@ connect_bd_net [get_bd_pins Compensation/data_out_ap_vld] [get_bd_pins Decimatio
 `PCFiles/imu_compensator.py` is the bit-exact integer reference of the C++ (`--verify` compares it
 with the floating-point estimator over a whole session). `test_data/` holds raw samples and the
 expected outputs the C simulation replays.
+
+### Final dataset preparation
+
+Run from the repository root:
+
+```bash
+python3 PCFiles/prepareDataset.py
+python3 PCFiles/generateSyntheticData.py
+```
+
+The curated `.build/dataset.npz` uses the operational calibration and actual fixed-point
+compensator. Gestures with samples at or near the sensor measurement limit are
+excluded from the derived dataset; the raw files remain intact. Context-only
+near-limit captures and reconstructed legacy recordings are training-only.
+The generator creates `.build/synthetic_dataset.npz` and `.build/dataset_split.json`
+with a chronological 70/15/15 split per class on eligible genuine recordings.
+Only clean genuine training parents are augmented. Both derived datasets contain
+147 x 6 FIR and IIR Q6 inputs. The split is not independent by person or recording
+campaign; do not interpret its results as cross-user generalization.

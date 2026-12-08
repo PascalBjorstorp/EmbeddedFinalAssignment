@@ -79,6 +79,19 @@ def extract(item):
             path.name, rate, [k+c["N0"] for k in first])
 
 
+def extract_checked(item):
+    path = item[0]
+    meta = json.loads(path.with_suffix(".json").read_text())
+    raw = np.loadtxt(path, delimiter=",", skiprows=1)[:, 1:]
+    lo, hi = (meta["phases"][1][k] for k in ("first_row", "end_row_exclusive"))
+    gesture_near_rail = int(np.count_nonzero(np.any(np.abs(raw[lo:hi]) >= 32700, axis=1)))
+    context_near_rail = int(np.count_nonzero(np.any(np.abs(raw) >= 32700, axis=1))) - gesture_near_rail
+    result = extract(item)
+    # Keep raw data intact. Exclude potentially clipped gestures from curated input;
+    # context-only saturation is training-only, never a validation/test example.
+    return result, gesture_near_rail, context_near_rail
+
+
 def normalization(train_q6):
     """Compute train-only constants in FPGA AX AY AZ GX GY GZ order."""
     x = np.asarray(train_q6, dtype=np.float64).reshape(-1, 6)
@@ -115,14 +128,20 @@ def main():
     if not paths:
         raise ValueError("No labelled CSV/JSON recordings")
     with ProcessPoolExecutor(max_workers=args.jobs) as pool:
-        results = list(pool.map(extract, [(p,c,delay) for p in paths]))
+        checked = list(pool.map(extract_checked, [(p,c,delay) for p in paths]))
+    rejected = [(r[5], int(g), int(ctx)) for r,g,ctx in checked if g]
+    accepted = [(r,ctx) for r,g,ctx in checked if not g]
+    results = [(*r[:4], bool(r[4]) or bool(ctx), *r[5:]) for r,ctx in accepted]
     fir,iir,labels,sessions,training_only,files,rates,starts = map(np.asarray, zip(*results))
     args.output.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(args.output, FIR_q6=fir,IIR_q6=iir,labels=labels,
                         sessions=sessions,training_only=training_only,files=files,
                         sample_rate_hz=rates,raw_start_indices=starts,channels=CHANNELS,
-                        fir_delay_samples=delay[0],iir_delay_s=delay[1])
-    print(f"{len(labels)} recordings, each {WINDOW}x6; {training_only.sum()} training-only.")
+                        fir_delay_samples=delay[0],iir_delay_s=delay[1],
+                        context_near_rail=np.asarray([ctx for r,ctx in accepted]),
+                        excluded_files=np.asarray([v[0] for v in rejected], dtype=str),
+                        excluded_gesture_near_rail=np.asarray([v[1] for v in rejected], dtype=int))
+    print(f"{len(labels)} recordings, each {WINDOW}x6; {training_only.sum()} training-only; {len(rejected)} near-rail gestures excluded.")
     print("Q6 physical values; divide by 64. Normalization must be fitted on training only.")
     print(args.output)
 
