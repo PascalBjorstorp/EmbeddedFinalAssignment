@@ -18,6 +18,7 @@ from torch.utils.data import DataLoader
 from dataset import MIXED, MODES
 from metrics import Activity, classification, complexity
 from models import SNN
+from source_sampler import SourceBatchSampler
 
 
 class BudgetReached(Exception):
@@ -157,7 +158,19 @@ def train_trial(config, dataset, cache, device, runtime, directory, trial, deadl
     started = time.monotonic()
     workers = runtime["workers"]
     train = cache.get(MIXED, "train", config["rate_scale"], config["steps_per_sample"])
-    train_batches = loader(train, config, device, workers, shuffle=True)
+    sampler = None
+    if dataset.mixture is not None:
+        sources = np.repeat(dataset.categories[dataset.splits=="train"],len(dataset.modes))
+        assert len(sources) == len(train)
+        fractions = dataset.mixture["fractions"]
+        steps = int(dataset.mixture["steps_per_epoch"])
+        sampler = SourceBatchSampler(sources,fractions,config["batch_size"],steps,config["seed"])
+        train_batches = DataLoader(train,batch_sampler=sampler,num_workers=workers,
+                                   persistent_workers=workers>0,pin_memory=device.type=="cuda")
+        train_count=steps*config["batch_size"]
+    else:
+        train_batches = loader(train, config, device, workers, shuffle=True)
+        train_count=len(train)
     val_batches = mode_loaders(cache, "validation", config, device, workers)
     val_count = sum(len(batches.dataset) for batches in val_batches.values())
     if device.type == "cuda":
@@ -171,7 +184,11 @@ def train_trial(config, dataset, cache, device, runtime, directory, trial, deadl
                                                                factor=0.5, patience=2)
     weights = None
     if runtime["class_weighting"]:
-        counts = torch.bincount(train.tensors[1], minlength=len(dataset.classes)).float()
+        if sampler is None:
+            counts = torch.bincount(train.tensors[1], minlength=len(dataset.classes)).float()
+        else:
+            counts=sum(float(f)*torch.bincount(train.tensors[1][idx], minlength=len(dataset.classes)).float()/len(idx)
+                       for f,idx in zip(sampler.fractions,sampler.pools) if f>0)
         weights = (counts.sum() / (len(counts) * counts)).to(device)
     history, best, best_epoch = [], None, 0
     stop = "epochs"
@@ -186,9 +203,10 @@ def train_trial(config, dataset, cache, device, runtime, directory, trial, deadl
         elapsed = time.monotonic() - tick
         score = val_metrics["macro_f1"]
         history.append({"epoch": epoch, "train": train_metrics, "validation": val_metrics,
-                        "seconds": elapsed, "windows_per_second": (len(train)+val_count)/elapsed,
-                        "training_windows_per_second": len(train)/training_elapsed,
-                        "learning_rate": optimizer.param_groups[0]["lr"]})
+                        "seconds": elapsed, "windows_per_second": (train_count+val_count)/elapsed,
+                        "training_windows_per_second": train_count/training_elapsed,
+                        "learning_rate": optimizer.param_groups[0]["lr"],
+                        "source_draws_cumulative":None if sampler is None else sampler.audit()})
         rank = (score, val_metrics["worst_macro_f1"], -val_metrics["loss"])
         if best is None or rank > best:
             best, best_epoch = rank, epoch
@@ -210,6 +228,7 @@ def train_trial(config, dataset, cache, device, runtime, directory, trial, deadl
     detailed = evaluate_modes(model, val_batches, dataset.classes, device, weights=weights, activity=True)
     peak = torch.cuda.max_memory_allocated(device) / 1024**2 if device.type == "cuda" else None
     return {
+        "source_sampling": None if sampler is None else {"fractions":fractions,"drawn":sampler.audit(),"steps_per_epoch":steps},
         "config": config, "best_epoch": best_epoch, "validation": detailed,
         "train": history[best_epoch-1]["train"], "complexity": costs,
         "epochs_completed": len(history), "stop_reason": stop, "seconds": time.monotonic()-started,

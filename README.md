@@ -254,3 +254,13 @@ with a chronological 70/15/15 split per class on eligible genuine recordings.
 Only clean genuine training parents are augmented. Both derived datasets contain
 147 x 6 FIR and IIR Q6 inputs. The split is not independent by person or recording
 campaign; do not interpret its results as cross-user generalization.
+
+## O/A/S training dataset
+
+Original (O), augmented (A), and independent synthetic (S) recordings remain
+separate. A transforms one clean original training recording; S samples new
+class-conditioned population motion, without an individual parent recording.
+The active mixture uses 475 clean O, 2,000 A and 7,000 S; the original-only
+validation set (299 recordings) is unchanged. The full A pool contains 4,000.
+See [training workflow](PCFiles/TRAINING.md) for setup, regeneration,
+model training and the selected 3,909-parameter geometry classifier.
