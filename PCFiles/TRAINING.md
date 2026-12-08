@@ -66,3 +66,33 @@ For the staged joint search, use the same source-aware sampler explicitly:
 ```bash
 python SNN/joint_search.py --dataset .build/trainingData_OAS/dataset.npz --results SNN/results/joint-oas --device cuda
 ```
+
+
+## Direct CNN
+
+The direct IMU CNN and its architecture/feature sweeps default to the same
+source-tagged O/A/S training view and source quotas as the geometry model:
+
+```bash
+python CNN_direct/cnn_mlp.py
+python CNN_direct/cnn_architecture_experiments.py
+python CNN_direct/cnn_feature_experiments.py
+```
+
+All three use the 9,475 selected training recordings (475 O, 2,000 A,
+7,000 S; all three preprocessing modes), 48 batches per epoch and O/A/S
+quotas of 6/96/26 at batch size 128. The previous extra normalized-domain
+gain/noise augmentation is disabled: A is already sensor-conditioned,
+and O and S should not be silently transformed. The fixed original-only
+holdout is split deterministically into 150 validation and 149 test
+recordings in FIR mode, preserving recording IDs and never moving an
+original generator-fit recording into evaluation. Both parts have been
+used in previous validation experiments; this is not a blind test.
+Each script supports `--dataset` for explicitly selecting an archive and
+`--results` to choose an output directory. Training prints actual source
+draw counts; the direct CNN also writes source_sampling.json.
+
+The whole-session holdout script intentionally uses the original archive:
+pretrained synthetic models and augmented parents may include the held-out
+session. Including generated data in that experiment requires regenerating
+A and refitting S independently for every fold.

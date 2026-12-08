@@ -16,7 +16,7 @@ from torch import nn
 
 import cnn_mlp as base
 import cnn_feature_experiments as feature_experiments
-from Data_extraction import CLASSES, load_data
+from Data_extraction import CLASSES, load_data, ORIGINAL_DATA_PATH
 
 
 OUTPUT_DIR = Path(__file__).resolve().parent / "results" / "pytorch" / "feature_session_holdout"
@@ -50,8 +50,9 @@ def main():
     print(f"Device: {device}; max epochs/fold: {args.epochs}")
     print(f"Feature variants: {', '.join(args.features)}")
 
+    print("Original-only session holdout: using prefit A/S here would leak held-out sessions. Refit generators per fold to include them.")
     recordings, labels, metadata = load_data(
-        mode=base.TRAINING_MODE, split=None, return_metadata=True)
+        mode=base.TRAINING_MODE, split=None, return_metadata=True, dataset_path=ORIGINAL_DATA_PATH)
     labels = np.asarray(labels, dtype=np.int32)
     class_names = [name for name, _ in sorted(CLASSES.items(), key=lambda item: item[1])]
     sessions = np.asarray(metadata["sessions"])
@@ -111,7 +112,7 @@ def main():
         X_val = (X_val - mean) / std
         X_test = (X_test - mean) / std
         statistics_mean, statistics_std = feature_experiments.fit_statistics_normalization(X_train)
-        train_data = base.AugmentedTrainingDataset(contexts, y_train, mean, std)
+        train_data = base.make_training_data(X_train, y_train, contexts, mean, std, metadata, train_idx)
         val_loader = base.make_loader(X_val, y_val)
         test_loader = base.make_loader(X_test, y_test)
         train_sessions = sorted(set(sessions[train_idx].tolist()))

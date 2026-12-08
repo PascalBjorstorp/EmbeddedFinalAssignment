@@ -15,13 +15,12 @@ import matplotlib.pyplot as plt
 import numpy as np
 import torch
 from torch import nn
-from torch.utils.data import DataLoader
 
 import cnn_mlp as base
-from Data_extraction import CLASSES, load_data
+from Data_extraction import CLASSES, load_data, DATA_PATH
 
 
-OUTPUT_DIR = Path(__file__).resolve().parent / "results" / "pytorch" / "kernel_padding_sweep"
+OUTPUT_DIR = Path(__file__).resolve().parent / "results" / "pytorch" / "kernel_padding_sweep_oas"
 MODEL_FAMILIES = {
     "baseline_2conv": {"kind": "standard", "widths": (32, 16)},
     "small_1conv": {"kind": "standard", "widths": (16,)},
@@ -143,10 +142,7 @@ def train_architecture(name, spec, train_data, val_loader,
     torch.manual_seed(base.SEED)
     model = build_model(spec, num_channels, num_classes, base.DROPOUT).to(device)
     torch.manual_seed(base.SEED)
-    train_loader = DataLoader(
-        train_data, batch_size=base.BATCH_SIZE, shuffle=True,
-        generator=torch.Generator().manual_seed(base.SEED),
-    )
+    train_loader = base.training_loader(train_data, base.SEED)
     criterion = nn.CrossEntropyLoss()
     optimizer = torch.optim.AdamW(
         model.parameters(), lr=base.LEARNING_RATE, weight_decay=base.WEIGHT_DECAY)
@@ -187,6 +183,7 @@ def train_architecture(name, spec, train_data, val_loader,
             if stale_epochs >= base.EARLY_STOP_PATIENCE:
                 break
 
+    base.report_source_draws(train_loader)
     if best_state is None:
         raise RuntimeError(f"{name} did not produce a valid checkpoint.")
     model.load_state_dict(best_state)
@@ -236,6 +233,7 @@ def save_confusion_matrix(confusion, class_names, output_path):
 
 
 def main():
+    global OUTPUT_DIR
     parser = argparse.ArgumentParser(description="Sweep CNN families, kernel sizes, and padding.")
     parser.add_argument("--epochs", type=int, default=base.EPOCHS,
                         help="Maximum epochs for each architecture (default: current CNN setting).")
@@ -248,7 +246,10 @@ def main():
     parser.add_argument("--paddings", nargs="+", choices=PADDING_MODES,
                         default=list(PADDING_MODES),
                         help="same preserves length; valid shrinks it.")
+    parser.add_argument("--dataset", type=Path, default=DATA_PATH)
+    parser.add_argument("--results", type=Path, default=OUTPUT_DIR)
     args = parser.parse_args()
+    OUTPUT_DIR = args.results
     if args.epochs < 1:
         parser.error("--epochs must be at least 1")
     candidates = make_candidates(args.families, args.kernel_sizes, args.paddings)
@@ -260,11 +261,10 @@ def main():
     print(f"Candidates: {len(candidates)} configurations")
 
     recordings, labels, metadata = load_data(
-        mode=base.TRAINING_MODE, split=None, return_metadata=True)
+        mode=base.TRAINING_MODE, split=None, return_metadata=True, dataset_path=args.dataset)
     labels = np.asarray(labels, dtype=np.int32)
     class_names = [name for name, _ in sorted(CLASSES.items(), key=lambda item: item[1])]
-    train_idx, val_idx, test_idx = base.split_recordings(
-        labels, metadata["recording_ids"], metadata["training_only"])
+    train_idx, val_idx, test_idx = base.fixed_source_split(labels, metadata)
     val_idx = val_idx[metadata["preprocessing_modes"][val_idx] == base.VALIDATION_MODE]
     test_idx = test_idx[metadata["preprocessing_modes"][test_idx] == base.VALIDATION_MODE]
 
@@ -281,8 +281,8 @@ def main():
 
     print("Split windows:", len(X_train), "train,", len(X_val), "validation,",
           len(X_test), "test")
-    print("The test split is reserved for the validation-selected winner.")
-    train_data = base.AugmentedTrainingDataset(contexts, y_train, mean, std)
+    print("The test split is reserved for the validation-selected winner; not a fresh independent test.")
+    train_data = base.make_training_data(X_train, y_train, contexts, mean, std, metadata, train_idx)
     val_loader = base.make_loader(X_val, y_val)
     results = []
     checkpoints = {}

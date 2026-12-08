@@ -14,13 +14,12 @@ import matplotlib.pyplot as plt
 import numpy as np
 import torch
 from torch import nn
-from torch.utils.data import DataLoader
 
 import cnn_mlp as base
-from Data_extraction import CLASSES, load_data
+from Data_extraction import CLASSES, load_data, DATA_PATH
 
 
-OUTPUT_DIR = Path(__file__).resolve().parent / "results" / "pytorch" / "feature_experiments_multiseed"
+OUTPUT_DIR = Path(__file__).resolve().parent / "results" / "pytorch" / "feature_experiments_multiseed_oas"
 FEATURES = {
     "raw": (),
     "magnitude": ("magnitude",),
@@ -258,10 +257,7 @@ def train_feature_model(name, feature_mode, train_data, val_loader,
         num_channels, num_classes, feature_mode,
         statistics_mean, statistics_std).to(device)
     torch.manual_seed(seed)
-    train_loader = DataLoader(
-        train_data, batch_size=base.BATCH_SIZE, shuffle=True,
-        generator=torch.Generator().manual_seed(seed),
-    )
+    train_loader = base.training_loader(train_data, seed)
     criterion = nn.CrossEntropyLoss()
     optimizer = torch.optim.AdamW(
         model.parameters(), lr=base.LEARNING_RATE, weight_decay=base.WEIGHT_DECAY)
@@ -318,6 +314,7 @@ def train_feature_model(name, feature_mode, train_data, val_loader,
             if stale_epochs >= base.EARLY_STOP_PATIENCE:
                 break
 
+    base.report_source_draws(train_loader)
     if best_state is None:
         raise RuntimeError(f"Feature variant {name} did not produce a checkpoint.")
     model.load_state_dict(best_state)
@@ -342,6 +339,7 @@ def train_feature_model(name, feature_mode, train_data, val_loader,
 
 
 def main():
+    global OUTPUT_DIR
     parser = argparse.ArgumentParser(
         description="Compare raw, magnitude, and combined features across random seeds.")
     parser.add_argument("--epochs", type=int, default=base.EPOCHS,
@@ -353,7 +351,10 @@ def main():
                         help="Random seeds; defaults to five paired runs.")
     parser.add_argument("--summary-only", action="store_true",
                         help="Rebuild the aggregate CSV from saved per-seed results without training.")
+    parser.add_argument("--dataset", type=Path, default=DATA_PATH)
+    parser.add_argument("--results", type=Path, default=OUTPUT_DIR)
     args = parser.parse_args()
+    OUTPUT_DIR = args.results
     if args.summary_only:
         results_path = OUTPUT_DIR / "feature_seed_results.csv"
         if not results_path.is_file():
@@ -378,11 +379,11 @@ def main():
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"Device: {device}; seeds: {args.seeds}; max epochs/variant: {args.epochs}")
     print(f"Feature variants: {', '.join(args.features)}")
-    print("Each seed uses one shared split across its feature variants.")
-    print("Test scores are repeated-holdout comparisons, not a fresh independent test.")
+    print("O/A/S runs keep the fixed original holdout across all seeds and feature variants.")
+    print("Test scores use a subdivision of the existing original holdout, not a fresh independent test.")
 
     recordings, labels, metadata = load_data(
-        mode=base.TRAINING_MODE, split=None, return_metadata=True)
+        mode=base.TRAINING_MODE, split=None, return_metadata=True, dataset_path=args.dataset)
     labels = np.asarray(labels, dtype=np.int32)
     class_names = [name for name, _ in sorted(CLASSES.items(), key=lambda item: item[1])]
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -401,8 +402,8 @@ def main():
         torch.manual_seed(seed)
         if torch.cuda.is_available():
             torch.cuda.manual_seed_all(seed)
-        train_idx, val_idx, test_idx = split_recordings_for_seed(
-            labels, metadata["recording_ids"], metadata["training_only"], seed)
+        train_idx, val_idx, test_idx = (base.fixed_source_split(labels, metadata) if metadata["mixture"] is not None else
+            split_recordings_for_seed(labels, metadata["recording_ids"], metadata["training_only"], seed))
         val_idx = val_idx[metadata["preprocessing_modes"][val_idx] == base.VALIDATION_MODE]
         test_idx = test_idx[metadata["preprocessing_modes"][test_idx] == base.VALIDATION_MODE]
         for indices in (train_idx, val_idx, test_idx):
@@ -420,7 +421,7 @@ def main():
         X_val = (X_val - mean) / std
         X_test = (X_test - mean) / std
         statistics_mean, statistics_std = fit_statistics_normalization(X_train)
-        train_data = base.AugmentedTrainingDataset(contexts, y_train, mean, std)
+        train_data = base.make_training_data(X_train, y_train, contexts, mean, std, metadata, train_idx)
         val_loader = base.make_loader(X_val, y_val)
         test_loader = base.make_loader(X_test, y_test)
         print(f"Split windows: {len(X_train)} train, {len(X_val)} validation, "

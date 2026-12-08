@@ -33,11 +33,11 @@ LR_PATIENCE = 5
 MIN_LR = 1e-5
 EARLY_STOP_PATIENCE = 25
 
-USE_AUGMENTATION = True
+USE_AUGMENTATION = False  # A is already sensor-conditioned; do not distort O or S.
 AUG_PROB = 0.8
 AUG_SCALE = 0.10   # scale motion deviations by 0.9 to 1.1
 AUG_NOISE_STD = 0.02  # in normalized units
-RESULTS = Path(__file__).resolve().parent / "results" / "pytorch" / "mixed_npz_custom_split" / CHANNEL_MODE
+RESULTS = Path(__file__).resolve().parent / "results" / "pytorch" / "oas_fixed_split" / CHANNEL_MODE
 CHANNELS = {"all": [0, 1, 2, 3, 4, 5], "accel": [0, 1, 2], "gyro": [3, 4, 5]}
 
 
@@ -78,6 +78,75 @@ def split_recordings(labels, recording_ids, training_only):
         indices = np.flatnonzero(np.isin(recording_ids, group_ids))
         index_splits.append(rng.permutation(indices))
     return tuple(index_splits)
+
+
+def fixed_source_split(labels, metadata):
+    """Keep the generator's fixed training split; subdivide only O validation.
+
+    The test subdivision is not an independent test: the original holdout has
+    already been used for model selection. Identical split for every seed.
+    """
+    if metadata["mixture"] is None:
+        return split_recordings(labels, metadata["recording_ids"], metadata["training_only"])
+    ids = metadata["recording_ids"]
+    categories = metadata["categories"]
+    split = metadata["splits"]
+    train = np.flatnonzero(split == "train")
+    holdout = np.flatnonzero(split == "validation")
+    if not np.all(categories[holdout] == "O") or not np.all(split[categories != "O"] == "train"):
+        raise ValueError("Generated recordings must never enter evaluation.")
+    rng = np.random.default_rng(42)
+    val_ids, test_ids = [], []
+    for c in np.unique(labels):
+        eligible = rng.permutation(np.unique(ids[holdout[labels[holdout] == c]]))
+        if len(eligible) < 2:
+            raise ValueError("Each class requires at least two held-out original recordings.")
+        mid = (len(eligible)+1)//2
+        val_ids.extend(eligible[:mid])
+        test_ids.extend(eligible[mid:])
+    val = holdout[np.isin(ids[holdout], val_ids)]
+    test = holdout[np.isin(ids[holdout], test_ids)]
+    assert len(set(ids[train]) & set(ids[holdout])) == 0
+    assert len(val)+len(test)==len(holdout)
+    return train, val, test
+
+
+def make_training_data(X, y, contexts, mean, std, metadata, indices):
+    """Attach source identity to normalized windows, in the same row order."""
+    mixture = metadata["mixture"]
+    if mixture is None and USE_AUGMENTATION:
+        return AugmentedTrainingDataset(contexts, y, mean, std)
+    data = TensorDataset(torch.from_numpy(np.ascontiguousarray(X.transpose(0,2,1))).float(),
+                         torch.as_tensor(y, dtype=torch.long))
+    data.source_mixture = mixture
+    data.source_categories = metadata["categories"][indices]
+    if mixture is not None:
+        ids = metadata["recording_ids"][indices]
+        counts = {c:len(np.unique(ids[data.source_categories==c])) for c in "OAS"}
+        if counts != mixture["counts"]:
+            raise ValueError(f"Training pool mismatch: {counts} != {mixture['counts']}")
+        print("Training source recordings:", counts, "sampling fractions:", mixture["fractions"])
+    return data
+
+
+def training_loader(data, seed):
+    from source_sampler import SourceBatchSampler
+    mixture = getattr(data, "source_mixture", None)
+    if mixture is None:
+        return DataLoader(data, batch_size=BATCH_SIZE, shuffle=True,
+                          generator=torch.Generator().manual_seed(seed))
+    sampler = SourceBatchSampler(data.source_categories, mixture["fractions"], BATCH_SIZE,
+                                 mixture["steps_per_epoch"], seed)
+    return DataLoader(data, batch_sampler=sampler)
+
+
+def report_source_draws(loader):
+    sampler = loader.batch_sampler
+    if hasattr(sampler, "audit"):
+        counts = sampler.audit()
+        print("Actual training source draws:", counts)
+        return counts
+    return None
 
 
 def prepare_window(recording, return_context=False):
@@ -195,7 +264,16 @@ def run_epoch(model, loader, criterion, device, optimizer=None):
 
 
 def main():
-    from Data_extraction import load_data, CLASSES
+    from Data_extraction import load_data, CLASSES, DATA_PATH
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dataset", type=Path, default=DATA_PATH)
+    parser.add_argument("--epochs", type=int, default=EPOCHS)
+    parser.add_argument("--results", type=Path, default=RESULTS)
+    args = parser.parse_args()
+    if args.epochs < 1:
+        parser.error("--epochs must be positive")
+    results = args.results
 
     np.random.seed(SEED)
     torch.manual_seed(SEED)
@@ -208,17 +286,18 @@ def main():
     if VALIDATION_MODE not in ("unfiltered", "FIR", "IIR"):
         raise ValueError("VALIDATION_MODE must be 'unfiltered', 'FIR', or 'IIR'.")
 
-    RESULTS.mkdir(parents=True, exist_ok=True)
+    results.mkdir(parents=True, exist_ok=True)
     recordings, labels, metadata = load_data(
-        mode=TRAINING_MODE, split=None, return_metadata=True)
+        mode=TRAINING_MODE, split=None, return_metadata=True, dataset_path=args.dataset)
     labels = np.asarray(labels, dtype=np.int32)
     class_names = [name for name, _ in sorted(CLASSES.items(), key=lambda p: p[1])]
     num_classes = len(class_names)
     expected_labels = np.arange(num_classes)
     if len(recordings) != len(labels) or not np.array_equal(np.unique(labels), expected_labels):
         raise ValueError("Data must contain every consecutive class label.")
-    train_idx, val_idx, test_idx = split_recordings(
-        labels, metadata["recording_ids"], metadata["training_only"])
+    train_idx, val_idx, test_idx = fixed_source_split(labels, metadata)
+    if metadata["mixture"] is not None:
+        print("Evaluation uses two disjoint subdivisions of the fixed original holdout; not an independent test.")
     val_idx = val_idx[metadata["preprocessing_modes"][val_idx] == VALIDATION_MODE]
     test_idx = test_idx[metadata["preprocessing_modes"][test_idx] == VALIDATION_MODE]
     for split_name, indices in (("Train", train_idx), ("Validation", val_idx), ("Test", test_idx)):
@@ -248,23 +327,18 @@ def main():
     X_train = (X_train - mean) / std
     X_val = (X_val - mean) / std
     X_test = (X_test - mean) / std
-    np.savez(RESULTS / "preprocessing.npz", mean=mean, std=std,
+    np.savez(results / "preprocessing.npz", mean=mean, std=std,
              class_names=class_names, channels=CHANNELS[CHANNEL_MODE],
              sample_rate_hz=SAMPLE_RATE_HZ, window_size=WINDOW_SIZE,
              training_mode=TRAINING_MODE, validation_mode=VALIDATION_MODE,
-             seed=SEED, validation_fraction=VALIDATION_FRACTION,
-             test_fraction=TEST_FRACTION,
+             seed=SEED, validation_fraction=len(val_idx)/len(np.unique(metadata["recording_ids"])),
+             test_fraction=len(test_idx)/len(np.unique(metadata["recording_ids"])),
              train_recording_ids=np.unique(metadata["recording_ids"][train_idx]),
              val_recording_ids=np.unique(metadata["recording_ids"][val_idx]),
              test_recording_ids=np.unique(metadata["recording_ids"][test_idx]))
 
-    if USE_AUGMENTATION:
-        train_data = AugmentedTrainingDataset(train_contexts, y_train, mean, std)
-        train_loader = DataLoader(train_data, batch_size=BATCH_SIZE, shuffle=True,
-                                  generator=torch.Generator().manual_seed(SEED))
-        print("Training augmentation enabled (gain and sensor noise).")
-    else:
-        train_loader = make_loader(X_train, y_train, shuffle=True)
+    train_data = make_training_data(X_train, y_train, train_contexts, mean, std, metadata, train_idx)
+    train_loader = training_loader(train_data, SEED)
     print(f"Dropout: {DROPOUT}; AdamW weight decay: {WEIGHT_DECAY}; LR scheduler: {USE_LR_SCHEDULER}")
     val_loader = make_loader(X_val, y_val)
     test_loader = make_loader(X_test, y_test)
@@ -282,14 +356,14 @@ def main():
     best_epoch = 0
     stale_epochs = 0
     lr_history = []
-    for epoch in range(1, EPOCHS + 1):
+    for epoch in range(1, args.epochs + 1):
         lr = optimizer.param_groups[0]["lr"]
         lr_history.append(lr)
         loss, acc = run_epoch(model, train_loader, criterion, device, optimizer)
         val_loss, val_acc = run_epoch(model, val_loader, criterion, device)
         for key, value in zip(history, (loss, acc, val_loss, val_acc)):
             history[key].append(value)
-        print(f"Epoch {epoch:02d}/{EPOCHS}: loss={loss:.4f}, accuracy={acc:.2%}, "
+        print(f"Epoch {epoch:02d}/{args.epochs}: loss={loss:.4f}, accuracy={acc:.2%}, "
               f"val_loss={val_loss:.4f}, val_accuracy={val_acc:.2%}, lr={lr:.2e}")
         if scheduler is not None:
             scheduler.step(val_loss)
@@ -305,6 +379,7 @@ def main():
             if stale_epochs >= EARLY_STOP_PATIENCE:
                 print(f"Early stopping: validation loss has not improved for {EARLY_STOP_PATIENCE} epochs.")
                 break
+    source_draws = report_source_draws(train_loader)
     if best_state is None:
         raise RuntimeError("No valid checkpoint; check data and training loss.")
     print(f"Restoring epoch {best_epoch} (validation loss {best_loss:.4f})")
@@ -336,7 +411,7 @@ def main():
             ax.text(column, row, str(confusion[row, column]),
                     ha="center", va="center", color=color)
     fig.tight_layout()
-    fig.savefig(RESULTS / "confusion_matrix.png", dpi=150)
+    fig.savefig(results / "confusion_matrix.png", dpi=150)
     plt.close(fig)
 
     fig, axes = plt.subplots(1, 2, figsize=(10, 4))
@@ -346,20 +421,23 @@ def main():
         ax.set(xlabel="Epoch", ylabel=metric.capitalize(), title=metric.capitalize())
         ax.legend()
     fig.tight_layout()
-    fig.savefig(RESULTS / "training_curves.png", dpi=150)
+    fig.savefig(results / "training_curves.png", dpi=150)
     plt.close(fig)
 
     torch.save({"model_state_dict": best_state, "num_channels": X_train.shape[-1],
                 "num_classes": num_classes, "window_size": WINDOW_SIZE,
                 "class_names": class_names, "pool_bins": POOL_BINS, "dropout": DROPOUT,
                 "sample_rate_hz": SAMPLE_RATE_HZ, "training_mode": TRAINING_MODE,
-                "validation_mode": VALIDATION_MODE, "best_epoch": best_epoch}, RESULTS / "imu_cnn.pt")
-    np.savez(RESULTS / "training_history.npz", **history, learning_rate=lr_history,
+                "validation_mode": VALIDATION_MODE, "best_epoch": best_epoch}, results / "imu_cnn.pt")
+    np.savez(results / "training_history.npz", **history, learning_rate=lr_history,
              best_epoch=best_epoch, dropout=DROPOUT, weight_decay=WEIGHT_DECAY,
              augmentation=USE_AUGMENTATION, aug_probability=AUG_PROB,
              aug_scale=AUG_SCALE, aug_noise_std=AUG_NOISE_STD, scheduler=USE_LR_SCHEDULER,
              batch_size=BATCH_SIZE, seed=SEED, pool_bins=POOL_BINS)
-    print(f"Saved model, normalization and training history to {RESULTS}")
+    if source_draws is not None:
+        import json
+        (results / "source_sampling.json").write_text(json.dumps({"mixture":metadata["mixture"],"draws":source_draws},indent=2)+"\n")
+    print(f"Saved model, normalization and training history to {results}")
 
 
 if __name__ == "__main__":
