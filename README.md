@@ -263,4 +263,4 @@ class-conditioned population motion, without an individual parent recording.
 The active mixture uses 475 clean O, 2,000 A and 7,000 S; the original-only
 validation set (299 recordings) is unchanged. The full A pool contains 4,000.
 See [training workflow](PCFiles/TRAINING.md) for setup, regeneration,
-model training and the selected 3,909-parameter geometry classifier.
+model training and the selected 9,781-parameter geometric CNN.

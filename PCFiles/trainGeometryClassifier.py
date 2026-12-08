@@ -1,30 +1,46 @@
 #!/usr/bin/env python3
-"""Train/export the selected 25 -> 64 -> 32 -> 5 geometry MLP."""
+"""Train/export the rotation-invariant spatial geometry CNN."""
 import argparse,csv,json
 from pathlib import Path
 import numpy as np
 import torch
 from torch import nn
-from geometryFeatures import geometry,compact_features
-from trainingDataSources import BUILD,ROOT
+from geometryFeatures import geometry,cnn_features,CNN_CHANNELS
+from trainingDataSources import BUILD
+
+class GeometryCNN(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.conv=nn.Sequential(
+            nn.Conv1d(16,16,3,padding=1),nn.ReLU(),
+            nn.Conv1d(16,16,3,padding=1),nn.ReLU(),
+            nn.Conv1d(16,16,3,padding=1),nn.ReLU())
+        self.head=nn.Sequential(nn.Linear(80,64),nn.ReLU(),
+                                nn.Linear(64,32),nn.ReLU(),nn.Linear(32,5))
+
+    def forward(self,x):
+        h=self.conv(x)
+        return self.head(torch.cat((nn.functional.avg_pool1d(h,4).flatten(1),h.amax(-1)),1))
 
 def model():
-    return nn.Sequential(nn.Linear(25,64),nn.ReLU(),nn.Linear(64,32),nn.ReLU(),nn.Linear(32,5))
+    return GeometryCNN()
 
 def feature_windows(q,rates):
-    return np.concatenate([compact_features(geometry(q[i:i+512],rates[i:i+512])) for i in range(0,len(q),512)])
+    return np.concatenate([cnn_features(geometry(q[i:i+512],rates[i:i+512])) for i in range(0,len(q),512)])
 
 def save_model(net,mean,std,classes,output,seed):
     weights={k:v.detach().cpu().numpy() for k,v in net.state_dict().items()}
-    np.savez_compressed(output,**weights,mean=mean,std=std,classes=classes,seed=seed,
-                        architecture=np.array([25,64,32,5]),feature_points=16,window_samples=147)
+    np.savez_compressed(output,**weights,mean=np.asarray(mean).reshape(16,1),
+                        std=np.asarray(std).reshape(16,1),classes=classes,seed=seed,
+                        architecture='geometry_cnn_v1',channels=CNN_CHANNELS,
+                        feature_points=16,window_samples=147)
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--dataset',type=Path,default=BUILD/'trainingData_OAS/dataset.npz')
     p.add_argument('--output',type=Path,default=BUILD/'geometry_classifier.npz')
     p.add_argument('--seed',type=int,default=123)
-    p.add_argument('--steps',type=int,default=1200)
+    p.add_argument('--steps',type=int,default=2400)
     p.add_argument('--device',default='auto',choices=['auto','cpu','cuda'])
     args=p.parse_args()
     torch.set_num_threads(2);torch.backends.cudnn.benchmark=False;torch.backends.cudnn.deterministic=True
@@ -37,7 +53,8 @@ def main():
     assert np.all(cat[va]=='O')
     conf=json.loads((args.dataset.parent/'export_config.json').read_text())['training_mixture']
     counts=[round(conf['fractions'][c]*128) for c in 'OAS'];assert sum(counts)==128
-    mean=g[tr].mean(axis=(0,1));std=np.maximum(g[tr].std(axis=(0,1)),.01)
+    mean=g[tr].mean(axis=(0,1,3),keepdims=True)
+    std=np.maximum(g[tr].std(axis=(0,1,3),keepdims=True),.0001)
     z=torch.tensor(np.clip((g-mean)/std,-10,10),device=dev)
     labels=torch.tensor(y,device=dev).long()
     pools=[(z[(cat==c)&tr].flatten(0,1),labels[(cat==c)&tr].repeat_interleave(3)) for c in 'OAS']

@@ -32,26 +32,36 @@ are unchanged. Reconstructed/flagged originals are excluded from training.
 Generated data are never used for validation. The novelty audit found zero
 exact duplicates or empirical near-copy threshold violations in the selected S.
 
-## Selected geometry classifier
+## Selected geometric CNN
 
 `models/geometry_classifier.npz` contains the selected floating-point
-25 → 64 → 32 → 5 ReLU MLP (3,909 trainable parameters), scaler and class
-ordering. Seed 123, selected from six tested seeds, reproduced 897/897
-original validation predictions. Mean across all six seeds was 99.93%
-(4/5,382 errors), with 648/648 continuous detection tests passed on 36
-calibration gestures, across seeds and modes. The full metrics are in
-`models/geometry_classifier_metrics.json`. These are repeated same-session
-validation results, not independent testing or a guarantee of generalization.
+spatial CNN (9,781 parameters), channel scaler and class ordering.
+Seed 123 achieved 897/897 original validation predictions, and the six-seed
+mean was 99.89% (6/5,382 errors). All 648 continuous detection tests passed
+on 36 calibration gestures across seeds and modes, with stride one and at
+least five consecutive correct predictions per event. The shortest correct
+run was 25 windows. The full metrics are in
+`models/geometry_classifier_metrics.json`. These are repeatedly used
+same-session validation recordings, not independent testing.
 
-Use `geometryFeatures.py` for reference trajectory reconstruction, sliding
-window integration and 25 features; `compactGeometryFeatures.cpp` is the
-equivalent native feature kernel (double precision input, float output).
-The model consumes 147-sample windows of compensated Q6 values (six
-channels, approximately 49 Hz); extract geometry, standardize by saved
-mean/std, clip to ±10, then apply the MLP. Weights follow PyTorch Linear
-convention (output × input); use ReLU after the first two layers, argmax on
-the five logits. This is a conventional MLP, not an SNN. No FPGA resource,
-fixed-point or synthesis claim is made.
+The model consumes 147-sample compensated Q6 windows (approximately 49 Hz).
+`geometryFeatures.py` reconstructs, smooths and resamples each trajectory
+at 16 equally spaced arc-length positions. Its `cnn_features` function
+returns 16 channels at each point: squared forward/backward chord distances
+for lags 1, 2, 3, 4, 6, 8; adjacent chord dot products at lags 1 and 2;
+absolute path length and squared closure distance. Endpoint indices are
+clamped. All input channels pass through three 1D convolutions (16 to 16,
+kernel 3, stride 1, padding 1) with ReLU. Average pooling (kernel and stride
+4) and global maximum pooling produce 80 values for a dense 80/64/32/5 head.
+The two hidden dense layers use ReLU; classify by argmax of the five logits.
+
+Standardize each channel using the checkpoint mean/std and clip to ±10.
+Weights follow PyTorch Conv1d (output, input, kernel) and Linear
+(output, input) conventions. Default training uses 2,400 optimizer updates
+and the O/A/S quotas above. The previous 25-feature MLP is a baseline,
+not the deployed CNN. `compactGeometryFeatures.cpp` describes that older
+baseline only; it is not the CNN feature kernel. Fixed-point validation
+and synthesis of the new CNN are still required.
 
 For SNN work, install `SNN/requirements.txt` as well:
 
