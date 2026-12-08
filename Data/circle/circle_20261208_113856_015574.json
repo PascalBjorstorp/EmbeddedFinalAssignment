@@ -1,0 +1,40 @@
+{
+  "shape": "circle",
+  "session": "session_20261208_113030",
+  "repetition": 162,
+  "status": "accepted",
+  "source": "guided_real",
+  "training_only": false,
+  "csv": "circle_20261208_113856_015574.csv",
+  "sample_rate_hz": 779.8670646380026,
+  "samples": 4680,
+  "protocol": "crc",
+  "sequence_verified": true,
+  "phases": [
+    {
+      "label": "before",
+      "first_row": 0,
+      "end_row_exclusive": 1560,
+      "cue_time_s": 0.0,
+      "end_time_s": 2.0003409180051963,
+      "synthetic": false
+    },
+    {
+      "label": "gesture",
+      "first_row": 1560,
+      "end_row_exclusive": 3900,
+      "cue_time_s": 1.9999401879995276,
+      "end_time_s": 5.000852295012991,
+      "synthetic": false
+    },
+    {
+      "label": "after",
+      "first_row": 3900,
+      "end_row_exclusive": 4680,
+      "cue_time_s": 4.9920445879997715,
+      "end_time_s": 6.001022754015589,
+      "synthetic": false
+    }
+  ],
+  "time_basis": "sample index / measured rate; cues aligned to UART batches"
+}
