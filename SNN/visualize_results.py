@@ -36,6 +36,27 @@ def scatter(ax, rows, x, y, xlabel, ylabel, *, log=False):
     ax.legend(loc="best", frameon=False, fontsize=8)
 
 
+def controlled_learning_curves(directory, folder, rows):
+    fig, axes = plt.subplots(1, 2, figsize=(10, 4), layout="constrained", sharey=True)
+    multiple_seeds = len({row["config"]["seed"] for row in rows}) > 1
+    for row in sorted(rows, key=lambda row: (row["config"]["variant"], row["config"]["seed"])):
+        config = row["config"]
+        structure = " → ".join("Conv" if layer == "conv" else "PW" for layer in config["layer_types"])
+        label = f"{config['variant']} · {structure}"
+        if multiple_seeds:
+            label += f" · seed {config['seed']}"
+        history_file = directory / "trials" / row["id"] / "history.json"
+        history = json.loads(history_file.read_text())
+        for ax, metric in zip(axes, ("macro_f1", "worst_macro_f1")):
+            ax.plot([point["epoch"] for point in history],
+                    [point["validation"][metric] for point in history], marker=".", label=label)
+    for ax, label in zip(axes, ("Mean across pipelines", "Worst pipeline")):
+        ax.set(title=label, xlabel="Epoch", ylabel="Validation macro F1")
+        ax.grid(alpha=0.22)
+    axes[0].legend(frameon=False, fontsize=8)
+    save(fig, folder, "controlled_learning_curves")
+
+
 def charts(directory):
     rows = leaderboard(read_trials(directory))
     if not rows:
@@ -45,6 +66,8 @@ def charts(directory):
     classes = experiment["dataset_audit"]["classes"]
     folder = directory / "figures"
     folder.mkdir(exist_ok=True)
+    if experiment["config"]["kind"] == "controlled":
+        controlled_learning_curves(directory, folder, rows)
 
     def acc(row):
         return row["validation"]["accuracy"]

@@ -80,6 +80,23 @@ The readout options use output spike count, sum/mean/final/maximum pre-reset out
 
 ## Search and reporting
 
+### S1 layer structure
+
+S1 compares six predefined structures with the same mixed train and validation recordings. Each hidden layer has 32 channels and a LIF stage. Conv layers use seven temporal taps. Pointwise layers mix channels at the current time step. All six train for eight epochs with seed 42 and use two simulation steps per IMU sample, for 294 steps per window.
+
+The saved `conv-0003` run supplies the neuron and training settings. It is also the high-capacity reference at 126,344 trainable parameters, 1,176 steps per window, 93.47% mean macro F1 and 93.03% worst-mode macro F1. S1 enforces a 50,000-parameter cap and has its own output directory.
+
+```bash
+python SNN/search.py --config SNN/configs/s1_layer_structure.yaml --device cuda
+python SNN/visualize_results.py --results SNN/results/s1-layer-structure
+```
+
+The leaderboard includes the variant ID, per-pipeline scores, parameter and operation counts, spike activity and trial duration. The controlled learning-curves figure shows the mean and worst-pipeline macro F1 at each epoch for all six variants. To confirm selected structures later, copy the YAML, choose a new results directory, keep two or three variants, set `steps_per_sample: 8`, set `training.epochs` to 25–50 and `training.min_epochs` to 25, and list three training seeds. The sweep expands each selected variant across those seeds.
+
+An interactive terminal shows sweep and epoch progress and the top five completed trials by mean validation macro F1. Redirected output contains one start and outcome line per trial.
+
+### Broad and targeted searches
+
 The broad configuration schedules seven small or moderate baselines, then balances Optuna trials across the three families. It defaults to 250 trials of up to 25 epochs. Fully connected widths range from 8 to 256 with constant or decreasing widths. Convolutional widths range from 8 to 128 with constant or increasing widths, kernels from 3 to 15 taps, dilation 1/2/4, stride 1/2 and an optional spiking classifier layer. Recurrent models use one or two layers from 8 to 128 neurons. The configuration includes all six rate scales, four time-step choices, seven time constants, four thresholds, both reset modes, both learnability flags, six readouts and the requested optimizer and regularization choices.
 
 The targeted configuration starts from 20 validation-selected and Pareto-aware anchors. It tries nearby discrete values from the YAML and uses up to 75 epochs. The robustness configuration repeats eight candidates with three seeds and reports seed means, sample standard deviations and rank correlations. The optional preprocessing configuration repeats five candidates with three seeds. Each architecture and seed uses one mixed-training run and one checkpoint across FIR, IIR and compensated unfiltered validation. The compensated unfiltered export can alias during decimation.

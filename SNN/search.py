@@ -15,8 +15,9 @@ from optuna.trial import TrialState
 
 from dataset import DEFAULT_DATASET, MIXED, Dataset
 from encoding import EncodingCache
-from models import FAMILIES, READOUTS
-from results import digest, refresh_tables, shortlist
+from models import CONV_LAYER_TYPES, FAMILIES, READOUTS, SNN
+from progress import SweepProgress
+from results import digest, leaderboard, read_trials, refresh_tables, shortlist
 from train import BudgetReached, device_for, save_json, train_trial
 
 DEFINITION = 2
@@ -32,7 +33,7 @@ RUNTIME = {
     "epochs": 25, "min_epochs": 4, "patience": 6, "workers": 0, "cpu_threads": 2,
     "cache_mb": 160, "scheduler": True, "grad_clip": 1.0, "class_weighting": False,
 }
-FIXED = {"smoke", "robustness", "preprocessing"}
+FIXED = {"smoke", "robustness", "preprocessing", "controlled"}
 
 
 def canonical(values):
@@ -49,6 +50,12 @@ def canonical(values):
             or min(config["kernel"], config["dilation"], config["stride"], config["rate_scale"],
                    config["steps_per_sample"]) < 1 or config["classifier_width"] < 0):
         raise ValueError(f"Invalid trial settings: {config}")
+    if "layer_types" in config:
+        types = config["layer_types"]
+        if (config["family"] != "conv" or not isinstance(types, list)
+                or len(types) != len(config["widths"])
+                or any(kind not in CONV_LAYER_TYPES for kind in types)):
+            raise ValueError("Provide one conv or pointwise layer type per hidden width.")
     return config
 
 
@@ -108,6 +115,9 @@ def fixed_plan(kind, config, anchors):
         return [canonical({**anchor, "seed": seed}) for anchor in anchors for seed in config["seeds"]]
     if kind == "targeted":
         return [canonical(anchor) for anchor in anchors]
+    if kind == "controlled":
+        return [canonical({**defaults, **item, "seed": seed})
+                for item in config["variants"] for seed in config["seeds"]]
     return [canonical({**defaults, **item}) for item in config.get("baselines", [])]
 
 
@@ -206,6 +216,15 @@ def execute(args, config, kind, runtime, anchors, output, dataset):
           f"{dataset.rate:.3f} Hz; {dataset.audit['split_policy']}.", flush=True)
     cache = EncodingCache(dataset, device, runtime["cache_mb"])
     planned = fixed_plan(kind, config, anchors)
+    if kind == "controlled":
+        cap = config["max_parameters"]
+        if not isinstance(cap, int) or cap < 1:
+            raise ValueError("max_parameters must be a positive integer.")
+        for job in planned:
+            model = SNN(job, dataset.window_size, dataset.rate, len(dataset.classes))
+            count = sum(p.numel() for p in model.parameters() if p.requires_grad)
+            if count > cap:
+                raise ValueError(f"Variant {job['variant']} has {count:,} parameters, above the {cap:,} cap.")
     families = FAMILIES if kind == "broad" else tuple(f for f in FAMILIES
                                                        if any(p["family"] == f for p in planned))
     if not families:
@@ -213,6 +232,8 @@ def execute(args, config, kind, runtime, anchors, output, dataset):
     timeout = args.time_limit if args.time_limit is not None else config.get("time_budget_seconds")
     deadline = None if timeout is None else time.monotonic() + timeout
     limit = args.trials if args.trials is not None else config.get("trials", len(planned))
+    if kind == "controlled":
+        limit = min(limit, len(planned))
     options = config.get("pruning", {})
     pruner = (optuna.pruners.MedianPruner(n_startup_trials=options.get("startup_trials", 5),
                                          n_warmup_steps=runtime["min_epochs"])
@@ -223,6 +244,7 @@ def execute(args, config, kind, runtime, anchors, output, dataset):
     ) for family in families}
     for family, study in studies.items():
         recover(study, family, output)
+    dashboard = SweepProgress(limit, runtime["epochs"], leaderboard(read_trials(output)))
     duplicates = 0
     while True:
         histories = {f: study.get_trials(deepcopy=False) for f, study in studies.items()}
@@ -267,33 +289,44 @@ def execute(args, config, kind, runtime, anchors, output, dataset):
                 break
             continue
         duplicates = 0
-        print(f"{run.name} {consumed+1}/{limit}: {job['mode']} {job['widths']} "
-              f"at {job['steps_per_sample']} steps/sample", flush=True)
+        variant = f"{job['variant']} " if "variant" in job else ""
+        status = (f"Running {run.name}  {variant}{job['mode']} {job['widths']} "
+                  f"at {job['steps_per_sample']} steps/sample")
+        dashboard.start(consumed, status)
+        if not dashboard.enabled:
+            print(f"{status} ({consumed+1}/{limit})", flush=True)
         try:
-            result = train_trial(job, dataset, cache, device, runtime, run, trial, deadline)
+            result = train_trial(job, dataset, cache, device, runtime, run, trial, deadline,
+                                 on_epoch=dashboard.record_epoch if dashboard.enabled else None)
             pruned = result["stop_reason"] == "pruned"
             close_trial(study, trial, run, TrialState.PRUNED if pruned else TrialState.COMPLETE,
                         "pruned" if pruned else "complete", result)
-            print(f"  validation macro F1 mean {result['validation']['macro_f1']:.4f}, "
-                  f"worst {result['validation']['worst_macro_f1']:.4f} "
-                  f"at epoch {result['best_epoch']}", flush=True)
+            status = (f"{run.name}  {'Pruned' if pruned else 'Finished'}  "
+                      f"F1 mean {result['validation']['macro_f1']:.4f}  "
+                      f"worst {result['validation']['worst_macro_f1']:.4f}  best epoch {result['best_epoch']}")
         except (KeyboardInterrupt, BudgetReached) as exc:
             close_trial(study, trial, run, TrialState.FAIL, "interrupted",
                         {"config": job, "error": type(exc).__name__})
-            print("Experiment saved. Use --resume to retry the interrupted trial.", flush=True)
+            status = "Experiment saved. Use --resume to retry the interrupted trial."
+            dashboard.finish(consumed, status, dashboard.leaders)
+            if not dashboard.enabled:
+                print(status, flush=True)
             break
         except Exception as exc:
             (run / "error.txt").write_text(traceback.format_exc())
             close_trial(study, trial, run, TrialState.FAIL, "failed", {"config": job, "error": str(exc)})
-            print(f"  failed: {exc}", flush=True)
+            status = f"{run.name} failed: {exc}"
             if device.type == "cuda":
                 torch.cuda.empty_cache()
-        refresh_tables(output, kind)
+        ranked = refresh_tables(output, kind)
+        dashboard.finish(consumed+1, status, ranked)
+        if not dashboard.enabled:
+            print(status, flush=True)
     refresh_tables(output, kind)
     print(f"Results saved in {output}", flush=True)
-    if kind == "smoke" and any(t.user_attrs.get("status") == "failed"
-                               for study in studies.values() for t in study.get_trials()):
-        raise RuntimeError("One or more smoke trials failed. See the trial error logs.")
+    if kind in {"smoke", "controlled"} and any(t.user_attrs.get("status") == "failed"
+                                              for study in studies.values() for t in study.get_trials()):
+        raise RuntimeError("One or more trials failed. See the trial error logs.")
 
 
 def main():

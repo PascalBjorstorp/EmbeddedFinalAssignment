@@ -152,7 +152,7 @@ def evaluate_modes(model, batches, classes, device, *, weights=None, activity=Fa
     return result
 
 
-def train_trial(config, dataset, cache, device, runtime, directory, trial, deadline=None):
+def train_trial(config, dataset, cache, device, runtime, directory, trial, deadline=None, *, on_epoch=None):
     """Keep the best validation checkpoint and write each completed epoch promptly."""
     seed_training(config["seed"])
     started = time.monotonic()
@@ -212,6 +212,8 @@ def train_trial(config, dataset, cache, device, runtime, directory, trial, deadl
             best, best_epoch = rank, epoch
             _checkpoint(checkpoint, model, dataset, epoch, val_metrics, weights)
         save_json(directory / "history.json", history)
+        if on_epoch is not None:
+            on_epoch(history[-1])
         trial.report(score, step=epoch)
         if epoch >= runtime["min_epochs"] and trial.should_prune():
             stop = "pruned"

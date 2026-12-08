@@ -1,0 +1,44 @@
+# Unique valid configurations, not exhaustive Cartesian product.
+kind: joint_staged
+results: SNN/results/joint-mixed
+trials: 50
+sampler_seed: 42
+training_seed: 42
+min_parameters: 500
+max_parameters: 2000
+stages:
+  epochs: [5, 15, 30]   # cumulative
+  min_f1: 0.80
+  finalists: 10
+training:
+  workers: 0
+  cpu_threads: 2
+  cache_mb: 160
+  scheduler: true
+  grad_clip: 1.0
+  class_weighting: false
+architecture:
+  depth: [1, 2, 3]
+  # FC and pointwise are identical per-timestep Linear+LIF here: sample once.
+  types: [conv, pointwise, depthwise, separable, separable_spike, recurrent]
+  widths: [16, 24, 32, 48, 64, 96, 128]
+  kernel: [3, 5, 7, 9, 15]
+  dilation: [1, 2, 4]
+  stride: [1, 2]
+  multiplier: [1, 2]
+  layer_specific_probability: 0.35
+space:
+  rate_scale: [1, 2, 3, 4, 6, 8]
+  steps_per_sample: [2]
+  tau_ms: [20, 40, 80, 150]
+  threshold: [0.25, 0.5, 1, 1.5, 2]
+  reset: [subtract, zero]
+  learnable_decay: [false, true]
+  learnable_threshold: [false, true]
+  readout: [spike_count, membrane_sum, membrane_mean, membrane_final, membrane_max, integrator]
+  learning_rate: [0.0003, 0.001, 0.003]
+  batch_size: [32, 64, 128]
+  weight_decay: [0.0, 0.00001, 0.0001, 0.001]
+  dropout: [0.0, 0.1, 0.2]
+  optimizer: [Adam, AdamW]
+  spike_regularization: [0.0, 0.00001, 0.0001, 0.001]
