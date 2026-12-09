@@ -18,8 +18,8 @@ WINDOW_SIZE = 147
 CHANNEL_MODE = "all"  # "all", "accel", or "gyro"
 TRAINING_MODE = "mixed"
 VALIDATION_MODE = "FIR"
-VALIDATION_FRACTION = 0.20
-TEST_FRACTION = 0.20
+VALIDATION_FRACTION = 0.40
+TEST_FRACTION = 0.0
 EPOCHS = 200
 BATCH_SIZE = 128
 # Training-only improvements; set switches/values to baseline for ablations.
@@ -37,7 +37,7 @@ USE_AUGMENTATION = False  # A is already sensor-conditioned; do not distort O or
 AUG_PROB = 0.8
 AUG_SCALE = 0.10   # scale motion deviations by 0.9 to 1.1
 AUG_NOISE_STD = 0.02  # in normalized units
-RESULTS = Path(__file__).resolve().parent / "results" / "pytorch" / "oas_fixed_split" / CHANNEL_MODE
+RESULTS = Path(__file__).resolve().parent / "results" / "pytorch" / "oas_squared_magnitude" / CHANNEL_MODE
 CHANNELS = {"all": [0, 1, 2, 3, 4, 5], "accel": [0, 1, 2], "gyro": [3, 4, 5]}
 
 
@@ -210,12 +210,30 @@ class AugmentedTrainingDataset(Dataset):
         return x, self.labels[idx]
 
 
+def append_squared_magnitude(inputs):
+    """Append per-sample squared acceleration and gyro magnitudes to (B, C, T) input."""
+    if inputs.ndim != 3 or inputs.shape[1] not in (3, 6):
+        raise ValueError("Expected IMU input with shape (batch, 3 or 6, time).")
+    channels = [inputs]
+    if inputs.shape[1] == 6:
+        channels.extend((
+            inputs[:, :3].square().sum(dim=1, keepdim=True),
+            inputs[:, 3:6].square().sum(dim=1, keepdim=True),
+        ))
+    else:
+        channels.append(inputs.square().sum(dim=1, keepdim=True))
+    return torch.cat(channels, dim=1)
+
+
 class IMUCNN(nn.Module):
-    """Input layout: (batch, channels, time); outputs unnormalized logits."""
+    """Six-axis IMU CNN with squared accel/gyro magnitudes derived in forward."""
     def __init__(self, num_channels, num_classes):
         super().__init__()
+        if num_channels not in (3, 6):
+            raise ValueError("Squared magnitude features require three or six IMU channels.")
+        magnitude_channels = 2 if num_channels == 6 else 1
         self.features = nn.Sequential(
-            nn.Conv1d(num_channels, 32, kernel_size=15, padding=2),
+            nn.Conv1d(num_channels + magnitude_channels, 32, kernel_size=15, padding=2),
             nn.BatchNorm1d(32),
             nn.ReLU(),
             nn.MaxPool1d(2),
@@ -230,7 +248,7 @@ class IMUCNN(nn.Module):
         self.classifier = nn.Linear(16*POOL_BINS, num_classes)
 
     def forward(self, x):
-        return self.classifier(self.features(x))
+        return self.classifier(self.features(append_squared_magnitude(x)))
 
 
 def make_loader(X, y, shuffle=False):
@@ -310,6 +328,7 @@ def main():
     print(f"Window duration: {WINDOW_SIZE / SAMPLE_RATE_HZ:.3f} s")
     print(f"Training modes: {TRAINING_MODE}; validation mode: {VALIDATION_MODE}")
     print(f"Channels: {CHANNEL_MODE}; classes: {class_names}")
+    print("CNN inputs: standardized axes plus squared magnitude features (sum of squares)")
 
     X_train, y_train, train_contexts = make_dataset(
         recordings, labels, train_idx, return_context=True)
@@ -329,6 +348,7 @@ def main():
     X_test = (X_test - mean) / std
     np.savez(results / "preprocessing.npz", mean=mean, std=std,
              class_names=class_names, channels=CHANNELS[CHANNEL_MODE],
+             magnitude_features="squared_sum_of_standardized_axes",
              sample_rate_hz=SAMPLE_RATE_HZ, window_size=WINDOW_SIZE,
              training_mode=TRAINING_MODE, validation_mode=VALIDATION_MODE,
              seed=SEED, validation_fraction=len(val_idx)/len(np.unique(metadata["recording_ids"])),
@@ -425,6 +445,8 @@ def main():
     plt.close(fig)
 
     torch.save({"model_state_dict": best_state, "num_channels": X_train.shape[-1],
+                "model_input_channels": X_train.shape[-1] + (2 if X_train.shape[-1] == 6 else 1),
+                "magnitude_features": "squared_sum_of_standardized_axes",
                 "num_classes": num_classes, "window_size": WINDOW_SIZE,
                 "class_names": class_names, "pool_bins": POOL_BINS, "dropout": DROPOUT,
                 "sample_rate_hz": SAMPLE_RATE_HZ, "training_mode": TRAINING_MODE,

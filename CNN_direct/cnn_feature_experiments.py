@@ -23,6 +23,7 @@ OUTPUT_DIR = Path(__file__).resolve().parent / "results" / "pytorch" / "feature_
 FEATURES = {
     "raw": (),
     "magnitude": ("magnitude",),
+    "squared_magnitude": ("squared_magnitude",),
     "derivative": ("derivative",),
     "magnitude_derivative": ("magnitude", "derivative"),
     "statistics": ("statistics",),
@@ -78,6 +79,9 @@ def temporal_features(inputs, feature_mode):
             channels.append(torch.linalg.vector_norm(inputs, dim=1, keepdim=True))
         else:
             raise ValueError("Magnitude features require three or six IMU channels.")
+    if "squared_magnitude" in feature_mode:
+        squared_channels = base.append_squared_magnitude(inputs)
+        channels.append(squared_channels[:, inputs.shape[1]:])
     if "derivative" in feature_mode:
         difference = inputs[:, :, 1:] - inputs[:, :, :-1]
         channels.append(torch.nn.functional.pad(difference, (1, 0)))
@@ -112,7 +116,7 @@ class FeatureCNN(nn.Module):
         super().__init__()
         self.feature_mode = feature_mode
         temporal_channels = num_channels
-        if "magnitude" in feature_mode:
+        if "magnitude" in feature_mode or "squared_magnitude" in feature_mode:
             temporal_channels += 2 if num_channels == 6 else 1
         if "derivative" in feature_mode:
             temporal_channels += num_channels

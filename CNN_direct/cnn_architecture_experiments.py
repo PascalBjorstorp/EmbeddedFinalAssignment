@@ -28,7 +28,7 @@ MODEL_FAMILIES = {
     "deep_3conv": {"kind": "standard", "widths": (32, 32, 16)},
     "depthwise_pointwise": {"kind": "separable", "widths": (32, 16)},
 }
-KERNEL_SIZES = (3, 5, 7)
+KERNEL_SIZES = (3, 5, 7, 9, 11, 15)
 PADDING_MODES = ("same", "valid")
 
 
@@ -241,7 +241,7 @@ def main():
                         default=list(MODEL_FAMILIES),
                         help="CNN families/depths to compare; defaults to all five.")
     parser.add_argument("--kernel-sizes", nargs="+", type=int, choices=KERNEL_SIZES,
-                        default=list(KERNEL_SIZES),
+                        default=[3, 5, 7],
                         help="Odd temporal kernel sizes to compare; defaults to 3, 5, and 7.")
     parser.add_argument("--paddings", nargs="+", choices=PADDING_MODES,
                         default=list(PADDING_MODES),
