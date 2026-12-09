@@ -1,6 +1,2 @@
 torch>=2.4,<3
 numpy>=1.26,<3
-optuna>=4,<5
-PyYAML>=6,<7
-matplotlib>=3.6,<4
-filelock>=3.12,<4

@@ -6,8 +6,8 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 DATA_PATH = ROOT / ".build/trainingData_OAS/dataset.npz"
 ORIGINAL_DATA_PATH = ROOT / "trainingData_mixed/dataset.npz"
-sys.path.insert(0, str(ROOT / "SNN"))
-from dataset import Dataset as SourceDataset
+sys.path.insert(0, str(ROOT))
+from PCFiles.dataset.training_dataset import Dataset as SourceDataset
 
 CHANNELS = ("ax", "ay", "az", "gx", "gy", "gz")
 CLASSES = {"idle": 0, "square": 1, "triangle": 2, "circle": 3, "stroke": 4}

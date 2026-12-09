@@ -19,7 +19,7 @@ Zynq-7000 device support. The source of truth is `VivadoFiles/`,
 | `Data/` | Raw recordings (`<shape>/*.csv` + `.json`) and calibration sessions |
 | `trainingData_mixed/` | Cached, preprocessed original recordings (output of `exportTrainingData.py`) |
 | `AnalysisResults/` | Operational calibration and the plots/tables of its analysis run |
-| `SNN/`, `CNN_direct/` | Spiking and direct-CNN training and search experiments |
+| `SNN/`, `CNN_direct/` | Fixed SNN training and HLS weight export, and direct-CNN training and experiments |
 
 ## Setup (Linux and Windows)
 

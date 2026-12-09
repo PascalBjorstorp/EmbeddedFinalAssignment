@@ -11,7 +11,7 @@ CHANNELS = ("ax", "ay", "az", "gx", "gy", "gz")
 MODES = ("FIR", "IIR", "unfiltered")
 MIXED = "mixed"
 SPLITS = ("train", "validation", "test")
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DATASET = ROOT / "trainingData_mixed/dataset.npz"
 
 
@@ -227,8 +227,8 @@ def build_split(dataset, raw_dir, seed):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Save a recording-level 70/30 split for SNN search.")
-    parser.add_argument("--dataset", type=Path, default=ROOT / "trainingData/dataset.npz")
+    parser = argparse.ArgumentParser(description="Save a recording-level 70/30 training split.")
+    parser.add_argument("--dataset", type=Path, default=DEFAULT_DATASET)
     parser.add_argument("--raw-data", type=Path, default=ROOT / "Data")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--seed", type=int, default=42)

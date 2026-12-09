@@ -130,11 +130,11 @@ def make_training_data(X, y, contexts, mean, std, metadata, indices):
 
 
 def training_loader(data, seed):
-    from source_sampler import SourceBatchSampler
     mixture = getattr(data, "source_mixture", None)
     if mixture is None:
         return DataLoader(data, batch_size=BATCH_SIZE, shuffle=True,
                           generator=torch.Generator().manual_seed(seed))
+    from PCFiles.dataset.source_sampler import SourceBatchSampler
     sampler = SourceBatchSampler(data.source_categories, mixture["fractions"], BATCH_SIZE,
                                  mixture["steps_per_epoch"], seed)
     return DataLoader(data, batch_sampler=sampler)

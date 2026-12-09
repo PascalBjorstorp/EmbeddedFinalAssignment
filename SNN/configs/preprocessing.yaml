@@ -1,6 +1,0 @@
-kind: preprocessing
-results: SNN/results/preprocessing-mixed
-source: SNN/results/robustness-mixed
-shortlist: 5
-seeds: [42, 123, 2026]
-training: {epochs: 75, min_epochs: 10, patience: 12}
