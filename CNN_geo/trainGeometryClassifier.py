@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 """Train/export the compact spatial CNN with shifted and partial gesture augmentation."""
-import argparse,csv,json
+import argparse,csv,json,sys
 from pathlib import Path
 import numpy as np
 import torch
 from torch import nn
 from geometryFeatures import geometry,feature_windows,CNN_CHANNELS,CNN_TRAJECTORY_INDICES
 
-BUILD=Path(__file__).resolve().parents[1]/'.build'
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT))
+from PCFiles.dataset.training_dataset import Dataset, DEFAULT_DATASET
+from PCFiles.dataset.source_sampler import SourceBatchSampler
+BUILD=ROOT/'.build'
 
 WINDOW_SHIFTS=(-16,-8,8,16)
 PARTIAL_SHIFTS=(-32,-48,-64,-80,32,48,64,80)
@@ -43,7 +47,7 @@ def save_model(net,mean,std,classes,output,seed):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--dataset',type=Path,default=BUILD/'trainingData_OAS/dataset.npz')
+    p.add_argument('--dataset',type=Path,default=DEFAULT_DATASET)
     p.add_argument('--output',type=Path,default=BUILD/'geometry_classifier.npz')
     p.add_argument('--seed',type=int,default=42)
     p.add_argument('--steps',type=int,default=4000)
@@ -51,7 +55,10 @@ def main():
     args=p.parse_args()
     torch.set_num_threads(2);torch.backends.cudnn.benchmark=False;torch.backends.cudnn.deterministic=True
     dev=torch.device(('cuda' if torch.cuda.is_available() else 'cpu') if args.device=='auto' else args.device)
-    cats={r['recording_id']:r['category'] for r in csv.DictReader((args.dataset.parent/'manifest.csv').open())}
+    dataset=Dataset(args.dataset)
+    args.dataset=dataset.path
+    manifest={r['recording_id']:r for r in csv.DictReader((args.dataset.parent/'manifest.csv').open())}
+    cats={k:r['category'] for k,r in manifest.items()}
     with np.load(args.dataset) as f:
         y=f['labels'];ids=f['recording_ids'];split=f['splits'];modes=f['modes'];classes=f['classes'];rates=f['nn_rate_hz']
         tr=split=='train';va=split=='validation';cat=np.array([cats[i] for i in ids])
@@ -71,7 +78,9 @@ def main():
             fraction_modes.append(np.stack([arc[:,146-k]/length if k>0 else (arc[:,-1]-arc[:,-k])/length for k in PARTIAL_SHIFTS]))
         partial=np.stack(partial_modes,axis=2);fractions=np.stack(fraction_modes,axis=2)
     conf=json.loads((args.dataset.parent/'export_config.json').read_text())['training_mixture']
-    counts=[round(conf['fractions'][c]*128) for c in 'OAS'];assert sum(counts)==128
+    sampler=SourceBatchSampler(np.repeat(cat[tr],3),conf['fractions'],128,args.steps,args.seed+1000,
+                               weights=np.repeat(dataset.sampling_weights[tr],3),
+                               labels=np.repeat(y[tr],3) if conf.get('sampling_weight_column') else None)
     mean=g[tr].mean(axis=(0,1,3),keepdims=True)
     std=np.maximum(g[tr].std(axis=(0,1,3),keepdims=True),.0001)
     z=torch.tensor(np.clip((g[tr]-mean)/std,-10,10),device=dev).flatten(0,1)
@@ -79,14 +88,12 @@ def main():
     part=torch.tensor(np.clip((partial-mean)/std,-10,10),device=dev).flatten(1,2)
     fraction=torch.tensor(fractions,device=dev).flatten(1,2)
     labels=torch.tensor(y[tr],device=dev).long().repeat_interleave(3)
-    pools=[torch.tensor(np.flatnonzero(np.repeat(cat[tr]==c,3)),device=dev) for c in 'OAS']
     torch.manual_seed(args.seed)
     net=GeometryCNN().to(dev);rng=torch.Generator(device=dev).manual_seed(args.seed+1000)
     opt=torch.optim.AdamW(net.parameters(),lr=.003,weight_decay=.001)
     sched=torch.optim.lr_scheduler.CosineAnnealingLR(opt,args.steps,eta_min=.0002)
-    for step in range(args.steps):
-        ix=torch.cat([pool[torch.randint(len(pool),(n,),generator=rng,device=dev)]
-                      for pool,n in zip(pools,counts)])
+    for batch in sampler:
+        ix=torch.as_tensor(batch,device=dev,dtype=torch.long)
         u=torch.rand(len(ix),generator=rng,device=dev)
         j=torch.randint(len(WINDOW_SHIFTS),(len(ix),),generator=rng,device=dev)
         k=torch.randint(len(PARTIAL_SHIFTS),(len(ix),),generator=rng,device=dev)
@@ -98,6 +105,7 @@ def main():
         x=torch.where(shift_mask[:,None,None],other,z[ix])
         loss=nn.functional.cross_entropy(net(x),targets)
         opt.zero_grad(set_to_none=True);loss.backward();opt.step();sched.step()
+    print('Actual training source draws:',sampler.audit())
     net.eval()
     with torch.no_grad():
         v=torch.tensor(np.clip((g[va]-mean)/std,-10,10),device=dev)

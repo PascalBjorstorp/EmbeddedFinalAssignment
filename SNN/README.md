@@ -6,10 +6,10 @@ From the repository root, using the existing GPU environment:
 .build/snn-gpu-venv/bin/python SNN/train_snn.py --device cuda
 ```
 
-The trainer reads `trainingData_mixed/dataset.npz` and its export metadata. To use
+The trainer reads the shared `.build/trainingData_OAS_v2/dataset.npz` and its export metadata. It downloads the pinned dataset automatically if missing; to prepare it manually, run `python PCFiles/dataset/prepareTrainingMixture.py`. To use
 another compatible export, pass `--dataset PATH`. It uses the recording splits
-in the export and gives each training recording three examples, one per
-preprocessing mode. It holds out validation recordings and evaluates FIR, IIR,
+in the export and samples training windows across the three preprocessing modes
+with shared O/A/S quotas and class-balanced weights (48 batches per epoch). It holds out validation recordings and evaluates FIR, IIR,
 and compensated unfiltered inputs separately. The network receives the same
 six Q12 IMU channels in every mode.
 

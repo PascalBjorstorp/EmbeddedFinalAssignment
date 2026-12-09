@@ -371,14 +371,46 @@ def regenerate(jobs):
         audit_synthetic(folders,BUILD/'independent_synthetic_novelty_audit.json')
         export_synthetic_pool(folders,S_PATH)
 
+V2_RELEASE = 'gesture-training-data-v2'
+V2_ASSET = 'gesture-training-data-v2.tar'
+V2_SHA256 = '6057008cad53e4b0e51be47037708e7394aa0e1b5b848a2b4084525eb50d8ab5'
+V2_FOLDER = 'trainingData_OAS_v2'
+V2_FILES = {'dataset.npz','manifest.csv','lineage.csv','normalization.json','export_config.json'}
+
+def prepare_v2(output, archive=None):
+    """Install exact versioned training data, without touching older caches."""
+    output=output.resolve()
+    if output.exists():
+        config=json.loads((output/'export_config.json').read_text())
+        if config.get('dataset_version')!=V2_RELEASE or not all((output/k).is_file() for k in V2_FILES):
+            raise ValueError(f'Existing directory is not the v2 dataset: {output}')
+        print('Using existing v2 mixture:',output,flush=True)
+        return
+    output.parent.mkdir(parents=True,exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
+        tmp=Path(tmp)
+        if archive is None:
+            archive=tmp/V2_ASSET
+            url=f'https://github.com/PascalBjorstorp/EmbeddedFinalAssignment/releases/download/{V2_RELEASE}/{V2_ASSET}'
+            print('Downloading',url,flush=True)
+            urllib.request.urlretrieve(url,archive)
+        if fingerprint(archive)!=V2_SHA256:raise ValueError('Dataset release checksum mismatch')
+        stage=tmp/'stage';stage.mkdir();seen=set()
+        with tarfile.open(archive) as tar:
+            for m in tar.getmembers():
+                parts=Path(m.name).parts
+                if not m.isfile() or len(parts)!=2 or parts[0]!=V2_FOLDER or parts[1] not in V2_FILES or parts[1] in seen:
+                    raise ValueError('Unexpected archive member: '+m.name)
+                seen.add(parts[1])
+                with tar.extractfile(m) as src,(stage/parts[1]).open('wb') as dst:shutil.copyfileobj(src,dst)
+        if seen!=V2_FILES:raise ValueError('Incomplete training dataset')
+        stage.rename(output)
+    print('Installed',output,flush=True)
+
 def main():
-    p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--regenerate',action='store_true',help='Generate from tracked original recordings instead of downloading')
-    p.add_argument('--jobs',type=int,default=8)
-    p.add_argument('--output',type=Path,default=BUILD/'trainingData_OAS')
+    p=argparse.ArgumentParser(description='Install the shared v2 gesture training dataset.')
+    p.add_argument('--output',type=Path,default=BUILD/V2_FOLDER)
+    p.add_argument('--archive',type=Path,help='Install from a local copy of the exact release archive')
     args=p.parse_args()
-    if args.regenerate:regenerate(args.jobs)
-    else:download()
-    if args.output.exists():print('Retaining existing mixture:',args.output);return
-    export_mixture(args.output)
+    prepare_v2(args.output,args.archive)
 if __name__=='__main__':main()

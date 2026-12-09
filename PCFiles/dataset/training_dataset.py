@@ -12,7 +12,16 @@ MODES = ("FIR", "IIR", "unfiltered")
 MIXED = "mixed"
 SPLITS = ("train", "validation", "test")
 ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_DATASET = ROOT / "trainingData_mixed/dataset.npz"
+DEFAULT_DATASET = ROOT / ".build/trainingData_OAS_v2/dataset.npz"
+
+
+def ensure_dataset(path=DEFAULT_DATASET):
+    """Fetch the pinned shared dataset on first use; never replace custom exports."""
+    path = Path(path).resolve()
+    if path == DEFAULT_DATASET.resolve() and not path.is_file():
+        from .prepareTrainingMixture import prepare_v2
+        prepare_v2(path.parent)
+    return path
 
 
 def fingerprint(path):
@@ -22,7 +31,7 @@ def fingerprint(path):
 
 class Dataset:
     def __init__(self, path, split_path=None, *, final_only=False):
-        self.path = Path(path).absolute()
+        self.path = ensure_dataset(path)
         folder = self.path.parent
         files = [self.path, *(folder / name for name in
                               ("manifest.csv", "normalization.json", "export_config.json"))]
@@ -90,6 +99,18 @@ class Dataset:
         self.training_only = training_only
         self.categories = np.array([lookup[r].get("category", "O") for r in ids])
         self.mixture = config.get("training_mixture")
+        self.sampling_weights = np.ones(len(ids), dtype=np.float64)
+        if self.mixture is not None and self.mixture.get("sampling_weight_column"):
+            col = self.mixture["sampling_weight_column"]
+            self.sampling_weights = np.array([float(lookup[r][col]) for r in ids])
+            if not np.isfinite(self.sampling_weights).all() or np.any(self.sampling_weights < 0):
+                raise ValueError("Invalid training sampling weights.")
+            train = self.splits == "train"
+            if np.any(self.sampling_weights[~train] != 0) or np.any(self.sampling_weights[train] <= 0):
+                raise ValueError("Sampling weights must be positive only for training rows.")
+            for c in ("O", "A", "S"):
+                if not np.isclose(self.sampling_weights[train & (self.categories == c)].sum(), 1):
+                    raise ValueError(f"Sampling weights for {c} must sum to one.")
         if not np.isin(self.categories, ("O", "A", "S")).all():
             raise ValueError("Invalid O/A/S category.")
         if np.any((self.categories != "O") & (self.splits != "train")):

@@ -373,11 +373,14 @@ def emit_vectors(hls_dir, samples, c):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--model", type=Path, default=Path(__file__).parent / "models/geometry_classifier.npz")
-    ap.add_argument("--dataset", type=Path, default=ROOT / ".build/trainingData_OAS/dataset.npz")
+    ap.add_argument("--dataset", type=Path, default=ROOT / ".build/trainingData_OAS_v2/dataset.npz")
     ap.add_argument("--hls-dir", type=Path, default=HLS_DIR)
     ap.add_argument("--vectors", type=Path, metavar="SAMPLES.npz")
     args = ap.parse_args()
-    c = constants(np.load(args.model), args.dataset)
+    import sys
+    sys.path.insert(0, str(ROOT))
+    from PCFiles.dataset.training_dataset import ensure_dataset
+    c = constants(np.load(args.model), ensure_dataset(args.dataset))
     emit_features_constants(args.hls_dir / "geometry_features/geometry_features_constants.h")
     emit_cnn_constants(args.hls_dir / "geometry_cnn/geometry_cnn_constants.h", c)
     print(f"wrote the constants headers of geometry_features and geometry_cnn in {args.hls_dir} (sample rate {RATE:.4f} Hz)")
