@@ -113,7 +113,7 @@ def load_validation(checkpoint_path, preprocessing_path, dataset_path):
     recordings, labels, metadata = load_data(
         mode=base.TRAINING_MODE, split=None, return_metadata=True, dataset_path=dataset_path)
     labels = np.asarray(labels, dtype=np.int32)
-    _, validation_indices, _ = base.fixed_source_split(labels, metadata)
+    _, validation_indices = base.fixed_source_split(labels, metadata)
     validation_indices = validation_indices[
         metadata["preprocessing_modes"][validation_indices] == base.VALIDATION_MODE]
     if not len(validation_indices):

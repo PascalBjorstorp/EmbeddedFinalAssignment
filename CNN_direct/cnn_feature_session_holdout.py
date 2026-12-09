@@ -83,10 +83,10 @@ def main():
         fold_seed = base.SEED + fold_number
         test_all_modes = np.flatnonzero(sessions == held_session)
         remaining = np.flatnonzero(sessions != held_session)
-        inner_train, val_local, inner_test = feature_experiments.split_recordings_for_seed(
+        inner_train, val_local = feature_experiments.split_recordings_for_seed(
             labels[remaining], metadata["recording_ids"][remaining],
             metadata["training_only"][remaining], fold_seed)
-        train_idx = remaining[np.concatenate((inner_train, inner_test))]
+        train_idx = remaining[inner_train]
         val_idx = remaining[val_local]
         val_idx = val_idx[
             metadata["preprocessing_modes"][val_idx] == base.VALIDATION_MODE]
