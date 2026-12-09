@@ -241,7 +241,7 @@ def worker(a):
         raise ValueError("Use the release-v2 mixture export, not trainingData_mixed/dataset.npz.")
     cp=a.out
     cp.mkdir(parents=True,exist_ok=True)
-    spec={"arch":ARCH[a.worker],"config":a.worker,"seed":a.seed,"dataset":d.fingerprints,
+    spec={"arch":ARCH[a.worker],"config":a.worker,"seed":a.seed,"dataset":d.export_fingerprints,
           "epochs":a.epochs,"steps":a.steps,"batch_size":a.batch_size,
           "include_synthetic":a.include_synthetic,"device":a.device,"threads":a.threads,
           "code_sha256":hashlib.sha256(Path(__file__).read_bytes()).hexdigest()}
