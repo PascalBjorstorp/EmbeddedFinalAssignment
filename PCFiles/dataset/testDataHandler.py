@@ -30,12 +30,6 @@ def pack(values):
     return "".join(f"{int(v) & 0xffff:04X}" for v in reversed([*values[3:], *values[:3]]))
 
 
-def quantize(x):
-    whole = int(x)
-    frac = x - whole
-    return max(-32768, min(32767, whole + (frac >= .5) - (frac <= -.5)))
-
-
 def calibration_constants(calibration):
     c = derive(json.loads(calibration.read_text()))
     source = HLS / "imu_compensate/imu_compensate.cpp"
@@ -53,61 +47,47 @@ def calibration_constants(calibration):
 
 
 def vectors(dataset, calibration, out, limit, project=DEFAULT_PROJECT):
+    from filterFixed import fir_filter, iir_filter  # filterFixed imports this module, so not at the top
     c = calibration_constants(calibration)
     decimation, _, offsets, gains = hardware_settings(project)
     model = Compensator(c)
-    b = coefficients("FIR_coefficients.h", "B")
-    num = coefficients("IIR_coefficients.h", "NUM")
-    den = coefficients("IIR_coefficients.h", "DEN")
-    assert len(b) == 261 and len(num) == len(den) == 21
-    hist = [[0] * len(b) for _ in range(6)]
-    z1 = [[0.] * 3 for _ in range(6)]
-    z2 = [[0.] * 3 for _ in range(6)]
-    head = 0
-    count = 0
-    total = 0
-    path = out / "pipeline_vectors.txt"
-    with dataset.open() as src, path.open("w") as dst:
+    raws, compensated = [], []
+    with dataset.open() as src:
         reader = csv.reader(src)
         next(reader)
         for row in reader:
-            if limit and total >= limit:
+            if limit and len(raws) >= limit:
                 break
             raw = [int(float(x)) for x in row[1:]]
             if len(raw) != 6:
                 raise ValueError("Expected timestamp, AX, AY, AZ, GX, GY, GZ")
             result = model.sample(tuple(raw))
+            raws.append(raw)
+            compensated.append(None if result is None else [int(v) for v in result[0]])
+    lanes = list(zip(*[values for values in compensated if values is not None]))
+    if not lanes:
+        raise ValueError("Recording must extend beyond the compensation warm-up")
+    # The FIR and IIR cores see only the valid compensated samples. Their fixed point arithmetic is filterFixed.py.
+    fir_lanes = [fir_filter(lane) for lane in lanes]
+    iir_lanes = [iir_filter(lane) for lane in lanes]
+    count = 0
+    total = 0
+    path = out / "pipeline_vectors.txt"
+    with path.open("w") as dst:
+        for raw, result in zip(raws, compensated):
             fir = iir = [0] * 6
             valid = int(result is not None)
             retain = int(valid and count % decimation == 0)
             if result is not None:
-                fir, iir = [], []
-                for ch, value in enumerate(result[0]):
-                    h = hist[ch]
-                    h[head] = value
-                    # Match the symmetric FIR's exact accumulation order.
-                    acc = 0.
-                    for tap in range(len(b)//2):
-                        acc += b[tap] * (h[(head-tap) % len(b)] + h[(head-(len(b)-1-tap)) % len(b)])
-                    fir.append(quantize(acc + b[len(b)//2] * h[(head-len(b)//2) % len(b)]))
-                    y = float(value)
-                    for section in range(3):
-                        row_id = 2*section+1
-                        scaled = y * num[3*(row_id-1)]
-                        y = num[3*row_id]*scaled + z1[ch][section]
-                        z1[ch][section] = num[3*row_id+1]*scaled - den[3*row_id+1]*y + z2[ch][section]
-                        z2[ch][section] = num[3*row_id+2]*scaled - den[3*row_id+2]*y
-                    iir.append(quantize(y * num[-3]))
-                head = (head + 1) % len(b)
+                fir = [lane[count] for lane in fir_lanes]
+                iir = [lane[count] for lane in iir_lanes]
                 count += 1
             fir_nn = normalize_q12(fir, offsets, gains)
             iir_nn = normalize_q12(iir, offsets, gains)
-            compensated = result[0] if result is not None else [0]*6
+            compensated_word = result if result is not None else [0]*6
             dst.write(f"{pack(raw)} {valid} {retain} {pack(fir)} {pack(iir)} "
-                      f"{pack(fir_nn)} {pack(iir_nn)} {pack(compensated)}\n")
+                      f"{pack(fir_nn)} {pack(iir_nn)} {pack(compensated_word)}\n")
             total += 1
-    if count == 0:
-        raise ValueError("Recording must extend beyond the compensation warm-up")
     print(f"Reference: {total} raw inputs, {count} filtered samples per filter, "
           f"{(count+decimation-1)//decimation} NN samples per filter", flush=True)
     return path

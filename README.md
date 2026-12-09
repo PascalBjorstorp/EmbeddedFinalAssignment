@@ -229,15 +229,37 @@ signals are used internally to control transfers.
 A raw or compensated unfiltered comparison requires its own sampling
 strategy to avoid aliasing.
 
-`FIR_lowpass` and `IIR_lowpass` (`VitisFiles/hls/`) filter in double precision and round to Q6, and that is the
-contract of the training data (`exportTrainingData.py` uses scipy `lfilter` and the same rounding). Their C simulation
-(`tb_FIR_lowpass.cpp`, `tb_IIR_lowpass.cpp`, vectors in `test_data/`) must match
-`PCFiles/dataset/filterVectors.py` exactly; the script also prints how many outputs the training path differs in
-(0 on the current vectors). Regenerate the vectors after the coefficient headers change:
+`FIR_lowpass` and `IIR_lowpass` (`VitisFiles/hls/`) filter in fixed point and round to Q6. The exact filter is the one of
+the MATLAB coefficients; the training data is made with it in double precision (`exportTrainingData.py` uses scipy
+`lfilter` and the same rounding). The cores follow it closely: before the final rounding the FIR is off by at most
+1.1e-10 LSB for any 16 bit input, the IIR by at most 1.3e-8 LSB on the worst input tried (full-scale square waves,
+chirps, impulses, recordings), as much as the double precision cores they replaced (2e-11 and 2e-8 LSB). On all 1,008 recordings in
+`Data/` (28.8 million outputs per filter) the training path and the fixed point filters give the same integer every time
+(`python3 PCFiles/dataset/filterVectors.py --survey`). An output that lies within about 1e-8 (FIR: 1e-10) of a rounding tie can in
+principle still differ.
+
+`PCFiles/dataset/filterFixed.py` holds the bit-exact integer models of both cores and writes their constants (the
+`generated` blocks in `FIR_lowpass.cpp` and `IIR_lowpass.cpp`, with the bit widths worked out from the coefficient
+tables). Run it, and then `filterVectors.py`, after `FIR_coefficients.h` or `IIR_coefficients.h` change; `--check` only
+tests that the constants are current. The C simulation of the cores (`tb_FIR_lowpass.cpp`, `tb_IIR_lowpass.cpp`, vectors
+in `test_data/`) must match the models exactly, and `testDataHandler.py` (the reference of the XSim tests) uses the same
+models.
 
 ```bash
+python3 PCFiles/dataset/filterFixed.py
 python3 PCFiles/dataset/filterVectors.py
 ```
+
+Out of context at 8 ns (Vivado 2025.2, xc7z020, after place and route):
+
+| Core | LUT | FF | DSP | BRAM tiles | Slack | Clocks per sample |
+| --- | --- | --- | --- | --- | --- | --- |
+| `FIR_lowpass` | 672 (1.3 %) | 1,127 (1.1 %) | 2 (0.9 %) | 1 (0.7 %) | +2.94 ns | about 880 |
+| `IIR_lowpass` | 1,108 (2.1 %) | 1,688 (1.6 %) | 1 (0.5 %) | 0 | +1.43 ns | about 690 |
+
+The double precision cores they replaced, through the same flow, needed 17 DSP each: the FIR 2,304 LUT, 3,296 FF,
+2 BRAM tiles, +1.46 ns, 18,210 clocks per sample; the IIR 2,504 LUT, 3,368 FF, 2 BRAM tiles, +0.68 ns, 1,032 clocks per
+sample. A sample arrives every 160,000 clocks, so both new cores run on one or two multipliers.
 
 ## IMU calibration and gravity compensation (HLS)
 

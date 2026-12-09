@@ -323,7 +323,7 @@ def export(args):
               "notes":["Q6 physical units: divide by 64; Q12 normalized units: divide by 4096.",
                        "Unfiltered means compensated, no FIR/IIR; decimation can alias. This is a software comparison path, not a verified raw FPGA NN path.",
                        "Window alignment follows prepareDataset.py; IIR delay is approximate. Full sequences preserve original raw sample indices.",
-                       "Floating-point SciPy filter reference matches the mathematical HLS filter; bit-exact RTL equality has not been established by this exporter.",
+                       "Floating-point SciPy filter reference matches the mathematical HLS filter; the fixed point FIR/IIR cores give the same integers on all recordings (filterVectors.py --survey), bit-exact RTL equality has not been established by this exporter.",
                        "Legacy reconstructed recordings are training-only.",
                        "Near-rail gesture recordings are excluded and context-only near-rail recordings are training-only.",
                        "Recording-level split may share acquisition sessions across splits; it does not demonstrate session or user generalization."],

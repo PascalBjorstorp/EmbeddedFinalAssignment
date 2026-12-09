@@ -1,21 +1,26 @@
 #!/usr/bin/env python3
 """Test vectors for the C simulation of FIR_lowpass and IIR_lowpass (VitisFiles/hls/<core>/test_data).
 
-The cores filter six lanes of 16 bit samples (bus lane order GX GY GZ AX AY AZ) in double precision and round the
-result to 16 bit. The expected outputs are made with the same double arithmetic in the same order as the C++, so
-the C simulation has to match them exactly. As a second check the same input is run through the path that makes the
-training data (scipy lfilter, prepareDataset.quantize); the number of outputs where the two differ is printed.
+The cores filter six lanes of 16 bit samples (bus lane order GX GY GZ AX AY AZ) in fixed point and round the result to
+16 bit. The expected outputs are made by the integer models of filterFixed.py, which do the same arithmetic, so the
+C simulation has to match them exactly. As a second check the same input is run through the path that makes the
+training data (scipy lfilter in double, prepareDataset.quantize); the number of outputs where the two differ is printed.
+That number is not guaranteed to be zero (an output that lies within 1e-8 of a rounding tie can go either way) but it is
+zero on all recorded data.
 
-    python3 PCFiles/dataset/filterVectors.py
+    python3 PCFiles/dataset/filterVectors.py            # write the vectors
+    python3 PCFiles/dataset/filterVectors.py --survey   # compare with the training path on every recording in Data/
 
 Files per core (prefix fir / iir): <prefix>_in.txt, one line "lane0 ... lane5" per sample, and
-<prefix>_expected.txt, one line with the six filtered lanes per sample. Run it again after the coefficient headers change.
+<prefix>_expected.txt, one line with the six filtered lanes per sample. Run it again after the coefficient headers change
+(and filterFixed.py before it, to bring the constants of the cores up to date).
 """
-from pathlib import Path
+import sys
 
 import numpy as np
 from scipy import signal
 
+from filterFixed import fir_filter, iir_filter
 from prepareDataset import quantize as quantize_array
 from testDataHandler import HLS, ROOT, coefficients
 
@@ -42,40 +47,11 @@ def stimulus():
     return x.astype(np.int64)
 
 
-def quantize(values):
-    """Round to 16 bit like imu_filter::quantize: half away from zero, measured on the fraction, saturating."""
-    whole = np.trunc(values)
-    fraction = values - whole
-    return np.clip(whole + (fraction >= .5) - (fraction <= -.5), -32768, 32767).astype(np.int64)
-
-
-def fir_cpp_order(x, b):
-    """FIR_lowpass.cpp: sum over the symmetric pairs from tap 0 up, then the centre tap, one double add after the other."""
-    taps, middle = len(b), len(b) // 2
-    padded = np.vstack([np.zeros((taps, x.shape[1])), x.astype(float)])
-    total = np.zeros(x.shape, dtype=float)
-    for tap in range(middle):
-        near = padded[taps - tap:taps - tap + len(x)]
-        far = padded[taps - (taps - 1 - tap):taps - (taps - 1 - tap) + len(x)]
-        total += b[tap] * (near + far)
-    return quantize(total + b[middle] * padded[taps - middle:taps - middle + len(x)])
-
-
-def iir_cpp_order(x, num, den):
-    """IIR_lowpass.cpp: three transposed direct form II sections with the gain row in front of each, then the last gain."""
-    z1 = np.zeros((3, LANES)); z2 = np.zeros((3, LANES))
-    out = np.zeros(x.shape, dtype=float)
-    for n, sample in enumerate(x.astype(float)):
-        value = sample
-        for section in range(3):
-            row = 2 * section + 1
-            scaled = value * num[3 * (row - 1)]
-            filtered = num[3 * row] * scaled + z1[section]
-            z1[section] = num[3 * row + 1] * scaled - den[3 * row + 1] * filtered + z2[section]
-            z2[section] = num[3 * row + 2] * scaled - den[3 * row + 2] * filtered
-            value = filtered
-        out[n] = value * num[-3]
-    return quantize(out)
+def fixed_point(x):
+    """The cores' arithmetic (filterFixed.py) for every lane of x, [samples, lanes]."""
+    fir = np.stack([fir_filter(x[:, lane]) for lane in range(LANES)], axis=1)
+    iir = np.stack([iir_filter(x[:, lane]) for lane in range(LANES)], axis=1)
+    return fir.astype(np.int64), iir.astype(np.int64)
 
 
 def training_path(x, b, num, den):
@@ -88,27 +64,50 @@ def training_path(x, b, num, den):
     return quantize_array(fir).astype(np.int64), quantize_array(iir).astype(np.int64)
 
 
+def compare(x):
+    """Fixed point filters against the training path on x: [(name, ours, differing outputs, largest difference)]."""
+    b = coefficients("FIR_coefficients.h", "B")
+    num = coefficients("IIR_coefficients.h", "NUM")
+    den = coefficients("IIR_coefficients.h", "DEN")
+    assert len(b) == 261 and np.allclose(b, b[::-1]) and len(num) == len(den) == 21
+    ours = fixed_point(x)
+    theirs = training_path(x, b, num, den)
+    return [(name, o, int(np.count_nonzero(o != t)), int(np.abs(o - t).max()))
+            for name, o, t in zip(("FIR", "IIR"), ours, theirs)]
+
+
 def write(directory, prefix, x, y):
     directory.mkdir(parents=True, exist_ok=True)
     np.savetxt(directory / f"{prefix}_in.txt", x, fmt="%d")
     np.savetxt(directory / f"{prefix}_expected.txt", y, fmt="%d")
 
 
+def survey():
+    """Counts the outputs on which the fixed point filters and the training path differ, over every recording."""
+    files = [f for f in sorted((ROOT / "Data").glob("*/*.csv")) if "calibration" not in f.name]
+    totals = {"FIR": [0, 0, 0], "IIR": [0, 0, 0]}  # outputs, differing, largest difference
+    for number, file in enumerate(files, 1):
+        raw = np.loadtxt(file, delimiter=",", skiprows=1)[:, 1:7]
+        x = np.clip(np.rint(raw[:, [3, 4, 5, 0, 1, 2]] * 2), -32768, 32767).astype(np.int64)  # lane order, scale of the filter input
+        for name, ours, differ, largest in compare(x):
+            totals[name][0] += ours.size
+            totals[name][1] += differ
+            totals[name][2] = max(totals[name][2], largest)
+        print(f"\r{number}/{len(files)} recordings", end="", flush=True)
+    print()
+    for name, (outputs, differ, largest) in totals.items():
+        print(f"{name}: {outputs} outputs, {differ} differ from the training path" + (f" (largest {largest} LSB)" if differ else ""))
+
+
 def main():
-    b = coefficients("FIR_coefficients.h", "B")
-    num = coefficients("IIR_coefficients.h", "NUM")
-    den = coefficients("IIR_coefficients.h", "DEN")
-    assert len(b) == 261 and np.allclose(b, b[::-1]) and len(num) == len(den) == 21
     x = stimulus()
-    fir, iir = fir_cpp_order(x, b), iir_cpp_order(x, num, den)
-    training_fir, training_iir = training_path(x, b, num, den)
-    for name, ours, theirs in (("FIR", fir, training_fir), ("IIR", iir, training_iir)):
-        differ = int(np.count_nonzero(ours != theirs))
-        print(f"{name}: {len(x)} samples x {LANES} lanes; training path (lfilter) differs in {differ} of {ours.size} outputs"
-              f"{'' if not differ else f', largest {int(np.abs(ours - theirs).max())} LSB'}")
+    fir, iir = fixed_point(x)
+    for name, _, differ, largest in compare(x):
+        print(f"{name}: {len(x)} samples x {LANES} lanes; training path (lfilter) differs in {differ} of {x.size} outputs"
+              f"{'' if not differ else f', largest {largest} LSB'}")
     write(HLS / "FIR_lowpass/test_data", "fir", x, fir)
     write(HLS / "IIR_lowpass/test_data", "iir", x, iir)
 
 
 if __name__ == "__main__":
-    main()
+    survey() if "--survey" in sys.argv else main()

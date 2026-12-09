@@ -1,16 +1,20 @@
-// IIR_lowpass: causal 6th order low-pass filter (three biquads) for the six IMU lanes.
+// IIR_lowpass: causal 6th order low-pass filter (three biquads) for the six IMU lanes, in fixed point.
 //
 //   data_in, activate --> capture_activation --> samples (FIFO, depth 2) --> filter_sample --> data_out, data_ready
 //
 // WHAT IT COMPUTES
 //   Per lane, three second-order sections in series (IIR_coefficients.h, designed in MATLAB). Each section has its own
-//   input gain NUM[2s][0] and runs in transposed direct form II:
+//   input gain and runs in transposed direct form II with the numerator 1, 2, 1:
 //       scaled   = value * gain
 //       filtered = scaled + z1
-//       z1       = 2 * scaled - DEN[1] * filtered + z2        (numerator 1, 2, 1)
+//       z1       = 2 * scaled - DEN[1] * filtered + z2
 //       z2       = scaled     - DEN[2] * filtered
-//   The export's last row is a fourth gain, currently one. The DC gain of the filter is one and the poles lie close to
-//   the unit circle (radius about 0.97 to 0.99), so the arithmetic needs high precision.
+//   The export's last gain row is one and is left out. The DC gain of the filter is one and the poles lie close to the
+//   unit circle (radius about 0.97 to 0.99), so DEN[1] is close to -2 and DEN[2] close to 1. The core multiplies by the
+//   small differences D1 = DEN[1] + 2 and D2 = 1 - DEN[2] instead and adds the rest as shifts:
+//       z1       = 2 * scaled + 2 * filtered - D1 * filtered + z2
+//       z2       = scaled     -     filtered + D2 * filtered
+//   which is the same filter, but D1 and D2 (below 2^-4) need four bits less than DEN for the same absolute precision.
 //
 // INTERFACE (ap_ctrl_none: runs free after reset)
 //   data_in    96 bit, six signed 16 bit lanes, least to most significant: GX, GY, GZ, AX, AY, AZ (Q6)
@@ -20,57 +24,190 @@
 //   data_ready one clock high when data_out holds the result for the last sample
 //
 // NUMBER FORMATS
-//   Samples are 16 bit integers. Gains, coefficients and the section state are IEEE double, evaluated in the order of
-//   the code below (this order is part of the contract: PCFiles/dataset/filterVectors.py repeats it). The result is
-//   rounded half away from zero to 16 bit with saturation (quantize() in imu_filter_types.h), so the outputs are the
-//   integers of the training data. The state of the sections is cleared by reset.
+//   Samples are 16 bit integers. The state of every section has STATE_FRACTION = 40 fractional bits and is STATE_BITS wide:
+//   the L1 norm of the impulse response to each node gives the largest value any 16 bit input can produce, so no state
+//   can overflow (only the output is saturated, in the last rounding step). The coefficients (gain, D1, D2) have
+//   FRACTION = 53 fractional bits, at most COEFF_BITS wide, and are stored as two signed 25 bit digits. A product is
+//   exact and is rounded half up when it is shifted back to the state format.
+//   Compared with the exact filter of the MATLAB coefficients (256 bit arithmetic) the output before rounding is off by
+//   at most 1.3e-8 LSB on the worst of the inputs tried (full-scale square waves, chirps, impulses, recordings): the
+//   same as the double precision filter this core replaced (2e-8 LSB). The result is rounded half away from zero to
+//   16 bit with saturation (round_to_sample in imu_filter_types.h), so the outputs are the integers of the training
+//   data. The state of the sections is cleared by reset.
+//   z1 and z2 can be larger than the state they replace for a moment (2 * scaled + 2 * filtered is up to four times
+//   |filtered|); sums and differences are exact modulo 2^STATE_BITS and the new state fits, so the result is exact.
+//
+// ONE WIDE PRODUCT
+//   One multiplier does 25 x 18 bit. A coefficient is 2 digits of 25 bit and a state value is SLICES slices of 17 bit
+//   (the top one signed), so a product is 2 * SLICES = 8 products of one DSP48E1. They are added in order of rising
+//   weight with a sum that shifts right, acc = (acc >> shift) + product, which needs one adder of ACC_BITS (42) bits
+//   instead of one as wide as the whole product; the bits that fall out are the low bits of the product and only the
+//   top DROPPED_BITS of them matter for the rounding (see multiply_lanes and the STEP_* tables above).
 //
 // TIMING
-//   About 1,030 clocks per sample (csynth). Samples come about every 1.28 ms, which is 160,000 clocks at 125 MHz.
+//   A product takes a clock for each of its 8 steps, for each of the 6 lanes one after the other, and a sample has
+//   3 sections * 3 products (gain, D1, D2): 9 * 6 * 8 = 432 clocks on one multiplier. The pipeline is filled once per
+//   product for all six lanes (about 10 clocks), and the additions of the lanes follow each product (about 10 clocks):
+//   about 690 clocks per sample in all (csynth). Samples come about every 1.28 ms, which is 160,000 clocks at 125 MHz.
 //
 // C SIMULATION
-//   tb_IIR_lowpass.cpp replays test_data/iir_in.txt and compares with test_data/iir_expected.txt (regenerate both with
-//   PCFiles/dataset/filterVectors.py after the coefficients change).
-#include "../IIR_coefficients.h"
+//   tb_IIR_lowpass.cpp replays test_data/iir_in.txt and compares with test_data/iir_expected.txt (regenerate the vectors
+//   with PCFiles/dataset/filterVectors.py and the constants below with PCFiles/dataset/filterFixed.py after the
+//   coefficients change).
 #include "../imu_filter_types.h"
 #include <etc/ap_utils.h>
 
-namespace {
+// ==== generated by PCFiles/dataset/filterFixed.py from IIR_coefficients.h: do not edit ====
+// Every section has numerator 1 2 1 and the last gain row is 1 (checked by the generator). Its coefficients
+// are the gain, D1 = DEN[1] + 2 and D2 = 1 - DEN[2], each round(c * 2^53) and cut into two signed digits:
+// COEFF[section][gain, D1, D2] = COEFF_HIGH * 2^25 + COEFF_LOW.
+constexpr int FRACTION = 53;   // fractional bits of the coefficients
+constexpr int STATE_FRACTION = 40;   // fractional bits of the state
+constexpr int STATE_BITS = 58;   // widest of f, z1, z2 over all sections (worst case, |x| <= 32768)
+constexpr int COEFF_BITS = 50;   // widest coefficient
+static const ap_int<25> COEFF_HIGH[3][3] = {{58411, 4316989, 4083347}, {57651, 11241462, 11010858}, {57222, 15157927, 14929041}};
+static const ap_int<25> COEFF_LOW[3][3] = {{-15085193, 9338062, 2569272}, {2474167, 15815486, 5919155}, {-16251476, -8546876, -10650474}};
+// The 4 slices of a state value times the 2 digits of a coefficient make 8 products (steps), added in order of
+// rising weight 2^(25 digit + 17 slice) with acc = (acc >> STEP_SHIFT) + product; the bits shifted out are kept in
+// DROPPED_BITS wide `dropped`. Rounded product = (acc << LAST_SHIFT) + ((dropped + 1) >> 1).
+constexpr int SLICES = 4;
+constexpr int STEPS = 8;
+constexpr int ACC_BITS = 42;   // widest partial sum
+constexpr int DROPPED_BITS = 24;
+constexpr int LAST_SHIFT = 23;
+static const int STEP_DIGIT[STEPS] = {0, 0, 1, 0, 1, 0, 1, 1};
+static const int STEP_SLICE[STEPS] = {0, 1, 0, 2, 1, 3, 2, 3};
+static const int STEP_SHIFT[STEPS] = {0, 17, 8, 9, 8, 9, 8, 17};
+// ==== end generated ====
 
 using namespace imu_filter;
 
 // ============================================================ SIZES
-constexpr int section_count = (MWSPT_NSEC - 1) / 2;
-static_assert(MWSPT_NSEC == 7, "Expected three biquads interleaved with four gain rows");
+constexpr int section_count = 3;
+constexpr int digit_bits = 25;        // a coefficient digit is the 25 bit operand of the DSP48E1
+constexpr int value_slice_bits = 17;  // an unsigned slice of a value fits the 18 bit operand
+using state_t = ap_int<STATE_BITS>;   // f, z1, z2 and the section input, STATE_FRACTION fractional bits
+using digit_t = ap_int<digit_bits>;
+using sum_t = ap_int<ACC_BITS>;
+using dropped_t = ap_uint<DROPPED_BITS>;
 
-// ============================================================ ONE LANE
-// Passes one sample of one lane through the three sections. z1 and z2 are the state of the lane, one pair per section.
-// Row 2s of NUM is the gain of section s, row 2s+1 holds its numerator and DEN its denominator.
-arithmetic_t filter_channel(arithmetic_t value, state_t z1[section_count], state_t z2[section_count]) {
+// ============================================================ MULTIPLIER
+// The steps of a product move the sum down by one of three distances (STEP_SHIFT, generated, holds only these, and a 0
+// for the first step, which starts from zero). A multiplexer of these is much smaller than a shifter.
+constexpr int shift_to_digit = digit_bits - value_slice_bits;           // 8
+constexpr int shift_from_digit = 2 * value_slice_bits - digit_bits;     // 9
+constexpr int shift_slice = value_slice_bits;                           // 17
+
+// acc >> shift (arithmetic), where the bits that fall out enter `dropped` at the top.
+template <int shift>
+static void shift_down(sum_t &acc, dropped_t &dropped) {
+    dropped = (dropped >> shift) | (dropped_t(ap_uint<shift>(acc)) << (DROPPED_BITS - shift));
+    acc >>= shift;
+}
+
+static void next_sum(sum_t &acc, dropped_t &dropped, int shift) {
+    switch (shift) {
+    case shift_to_digit:   shift_down<shift_to_digit>(acc, dropped); break;
+    case shift_from_digit: shift_down<shift_from_digit>(acc, dropped); break;
+    case shift_slice:      shift_down<shift_slice>(acc, dropped); break;
+    default:               acc = 0; break;
+    }
+}
+
+// The slice of a value that a step multiplies: 17 bit unsigned, the top slice signed.
+static ap_int<18> value_slice(state_t value, int slice) {
+    ap_int<18> result = 0;
+    Slices: for (int j = 0; j < SLICES; ++j) {
+#pragma HLS UNROLL
+        if (j == slice) {
+            result = j == SLICES - 1 ? ap_int<18>(value >> (value_slice_bits * j))
+                                     : ap_int<18>(ap_uint<value_slice_bits>(value >> (value_slice_bits * j)));
+        }
+    }
+    return result;
+}
+
+// results[lane] = (coefficient * values[lane] + half) >> FRACTION for the six lanes, one after the other: the product
+// of the two digits of the coefficient (high * 2^25 + low) and the slices of the value rounded half up to FRACTION fewer
+// bits. One step is one product of the DSP48E1 of multiply(), one per clock; STEP_DIGIT, STEP_SLICE and STEP_SHIFT
+// (generated) give the order of the steps. The loop runs at one step per clock across the lanes, so the pipeline is
+// filled once for all six. The sum of a lane is rounded when the next lane starts (a read of two registers), so the loop
+// has one more pass than steps; its multiplication is not used.
+static void multiply_lanes(digit_t low, digit_t high, const state_t values[channel_count], state_t results[channel_count]) {
+#pragma HLS INLINE off
+    sum_t acc = 0;
+    dropped_t dropped = 0;
+    ap_uint<3> lane = 0;       // the lane of the step (channel_count in the last pass)
+    ap_uint<3> read_lane = 0;  // the lane to read (0 in the last pass)
+    ap_uint<4> step = 0;
+    Steps: for (int n = 0; n <= channel_count * STEPS; ++n) {
+#pragma HLS PIPELINE II=1
+        if (step == 0 && lane > 0) {
+            results[lane - 1] = state_t((ap_int<STATE_BITS>(acc) << LAST_SHIFT) + ap_int<STATE_BITS>((dropped + 1) >> 1));
+        }
+        const digit_t digit = STEP_DIGIT[step] ? high : low;
+        const ap_int<43> product = multiply(digit, value_slice(values[read_lane], STEP_SLICE[step]));
+        next_sum(acc, dropped, STEP_SHIFT[step]);
+        acc += sum_t(product);
+        if (step == STEPS - 1) {
+            step = 0;
+            lane = lane + 1;
+            read_lane = read_lane == channel_count - 1 ? ap_uint<3>(0) : ap_uint<3>(read_lane + 1);
+        } else {
+            step = step + 1;
+        }
+    }
+}
+
+// ============================================================ ALL LANES, THREE SECTIONS
+// Passes one sample of all six lanes through the three sections. On entry value holds the section input of every lane
+// (STATE_FRACTION fractional bits); on exit the output of the last section. z1 and z2 are the state, one pair per lane
+// and section. The three products of a section are the iterations of one loop, so that they share the one call of
+// multiply_lanes; the loop after it does the additions of the lane. With f = filtered and sc = scaled, the section
+//   z1' = 2 sc + 2 f - D1 f + z2
+//   z2' =    sc -   f + D2 f      and f - sc = z1, so z2' = D2 f - z1
+// takes these steps, with one stored sum per lane (carry):
+//   0 sc = value * gain, f = sc + z1 (replaces the section input in value), carry = 2 sc + 2 f
+//   1 carry = carry - D1 * f
+//   2 z1' = carry + z2, z2' = D2 * f - z1
+// Every sum is exact modulo 2^STATE_BITS, and z1' and z2' fit, so they are exact.
+static void filter_lanes(state_t value[channel_count], state_t z1[channel_count][section_count],
+                         state_t z2[channel_count][section_count]) {
 #pragma HLS INLINE
+    state_t carry[channel_count];
+    state_t products[channel_count];
     Sections: for (int section = 0; section < section_count; ++section) {
 #pragma HLS PIPELINE off
-        const int row = 2 * section + 1;
-        const arithmetic_t scaled = value * static_cast<coefficient_t>(NUM[row - 1][0]);
-        const arithmetic_t filtered = static_cast<coefficient_t>(NUM[row][0]) * scaled + z1[section];
-        z1[section] = static_cast<coefficient_t>(NUM[row][1]) * scaled
-                    - static_cast<coefficient_t>(DEN[row][1]) * filtered + z2[section];
-        z2[section] = static_cast<coefficient_t>(NUM[row][2]) * scaled
-                    - static_cast<coefficient_t>(DEN[row][2]) * filtered;
-        value = filtered;
+        Products: for (int product = 0; product < 3; ++product) {
+#pragma HLS PIPELINE off
+            multiply_lanes(COEFF_LOW[section][product], COEFF_HIGH[section][product], value, products);
+            Update: for (int lane = 0; lane < channel_count; ++lane) {
+#pragma HLS PIPELINE II=1
+                if (product == 0) {
+                    const state_t filtered = products[lane] + z1[lane][section];
+                    carry[lane] = 2 * products[lane] + 2 * filtered;
+                    value[lane] = filtered;
+                } else if (product == 1) {
+                    carry[lane] = carry[lane] - products[lane];
+                } else {
+                    const state_t previous_z1 = z1[lane][section];
+                    z1[lane][section] = carry[lane] + z2[lane][section];
+                    z2[lane][section] = products[lane] - previous_z1;
+                }
+            }
+        }
     }
-
-    // The export's last row is a fourth gain, currently unity.
-    return value * static_cast<coefficient_t>(NUM[MWSPT_NSEC - 1][0]);
 }
 
 // ============================================================ ONE SAMPLE
-// Waits for one sample, filters the six lanes one after the other on a single multiplier and adder, and publishes the
-// result with a one clock data_ready pulse.
-void filter_sample(hls::stream<word_t> &samples, word_t &data_out, volatile bool &data_ready) {
+// Waits for one sample, filters the six lanes through the three sections, and publishes the result with a one clock
+// data_ready pulse.
+static void filter_sample(hls::stream<word_t> &samples, word_t &data_out, volatile bool &data_ready) {
 #pragma HLS INLINE off
     static state_t z1[channel_count][section_count] = {};
     static state_t z2[channel_count][section_count] = {};
+#pragma HLS BIND_STORAGE variable=z1 type=ram_2p impl=lutram
+#pragma HLS BIND_STORAGE variable=z2 type=ram_2p impl=lutram
 #pragma HLS RESET variable=z1
 #pragma HLS RESET variable=z2
 
@@ -92,13 +229,16 @@ void filter_sample(hls::stream<word_t> &samples, word_t &data_out, volatile bool
 #pragma HLS ARRAY_PARTITION variable=output_channels complete
     unpack(captured, input_channels);
 
-    // -------- FILTER EACH LANE --------
-    Channels: for (int channel = 0; channel < channel_count; ++channel) {
-#pragma HLS PIPELINE off
-#pragma HLS ALLOCATION operation instances=dmul limit=1
-#pragma HLS ALLOCATION operation instances=dadd limit=1
-        const arithmetic_t value = input_channels[channel].to_double();
-        output_channels[channel] = quantize(filter_channel(value, z1[channel], z2[channel]));
+    // -------- FILTER ALL LANES --------
+    state_t value[channel_count];
+    Load: for (int channel = 0; channel < channel_count; ++channel) {
+#pragma HLS PIPELINE II=1
+        value[channel] = state_t(input_channels[channel]) << STATE_FRACTION;
+    }
+    filter_lanes(value, z1, z2);
+    Round: for (int channel = 0; channel < channel_count; ++channel) {
+#pragma HLS PIPELINE II=1
+        output_channels[channel] = round_to_sample<STATE_FRACTION, STATE_BITS>(value[channel]);
     }
 
     const word_t result = pack(output_channels);
@@ -113,8 +253,6 @@ void filter_sample(hls::stream<word_t> &samples, word_t &data_out, volatile bool
         ap_wait();
     }
 }
-
-} // namespace
 
 // ============================================================ TOP
 // capture_activation (imu_filter_types.h) turns each rising edge of activate into one FIFO entry; filter_sample runs

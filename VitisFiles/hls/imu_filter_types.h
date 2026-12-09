@@ -6,16 +6,13 @@
 #include <cstdint>
 
 // Shared by FIR_lowpass and IIR_lowpass: the 96 bit sample word, the capture of one sample per rising edge of activate,
-// the lane packing and the rounding of the filter result to 16 bit.
+// the lane packing, the DSP48 multiplier and the rounding of the filter result to 16 bit.
 namespace imu_filter {
 
 constexpr int channel_count = 6;
 constexpr int sample_bits = 16;
 using word_t = ap_uint<channel_count * sample_bits>;
 using sample_t = ap_int<sample_bits>;
-using coefficient_t = double;
-using arithmetic_t = double;
-using state_t = double;
 
 // Puts data_in into the FIFO once per rising edge of activate. The wire has no backpressure, so a sample that finds the
 // FIFO full is dropped.
@@ -55,27 +52,32 @@ inline word_t pack(const sample_t samples[channel_count]) {
     return output;
 }
 
-// Rounds a filter result to a 16 bit sample: half away from zero, saturating at -32768 and 32767. The same rule is
-// quantize() in PCFiles/dataset/prepareDataset.py (training data) and testDataHandler.py (RTL replay).
-inline sample_t quantize(arithmetic_t value) {
+// One product on one DSP48E1 (25 x 18 bit signed, the wider operand first). The multiplier is pipelined (3 clocks), so it
+// takes a new product every clock. Wider products are built from slices of the operands, see the filter cores.
+inline ap_int<43> multiply(ap_int<25> a, ap_int<18> b) {
+#pragma HLS INLINE off
+#pragma HLS PIPELINE II=1
+    ap_int<43> product = a * b;
+#pragma HLS BIND_OP variable=product op=mul impl=dsp latency=3
+    return product;
+}
+
+// Rounds a fixed point filter result with `fraction` fractional bits to a 16 bit sample: half away from zero, saturating
+// at -32768 and 32767. This is quantize() in PCFiles/dataset/prepareDataset.py (training data) and filterFixed.py. A
+// negative value gets half - 1 added instead of half, which moves its ties away from zero with the same single adder.
+template <int fraction, int width>
+inline sample_t round_to_sample(ap_int<width> value) {
 #pragma HLS INLINE
     constexpr int min_sample = -(1 << (sample_bits - 1));
     constexpr int max_sample = (1 << (sample_bits - 1)) - 1;
-    if (value <= min_sample) {
+    const ap_int<width + 1> half = ap_int<width + 1>(1) << (fraction - 1);
+    const ap_int<width + 1> biased = ap_int<width + 1>(value) + half - (value < 0 ? 1 : 0);
+    const ap_int<width + 1 - fraction> whole = biased >> fraction;
+    if (whole < min_sample) {
         return min_sample;
     }
-    if (value >= max_sample) {
+    if (whole > max_sample) {
         return max_sample;
-    }
-
-    // Measure the fraction before rounding so values just below a tie stay below it.
-    const std::int16_t whole = static_cast<std::int16_t>(value);
-    const arithmetic_t fraction = value - static_cast<arithmetic_t>(whole);
-    if (fraction <= -0.5) {
-        return whole - 1;
-    }
-    if (fraction >= 0.5) {
-        return whole + 1;
     }
     return whole;
 }
