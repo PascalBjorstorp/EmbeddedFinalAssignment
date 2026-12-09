@@ -9,7 +9,7 @@
 -- Target Devices: 
 -- Tool Versions: 
 -- Description: Testbench of the inference path: the samples go to bram_writer (-> bram_arbiter -> BRAM) and to the imu_window
---              blocks in network_runner; inference_scheduler, dfx_control and nn_isolation complete it, with a model of the
+--              blocks in network_runner; inference_scheduler and dfx_control complete it, with a model of the
 --              reconfigurable network and the BRAM as an array.
 --              The same file also holds tb_dfx_control, a testbench of dfx_control alone.
 -- 
@@ -23,10 +23,9 @@
 -- after the first commit seen once DFX is armed, and slide on by one sample per frame.
 -- Checks: 18 network runs of 147 samples (two frames of 3 networks x 3 filters), 4 reconfigurations with the right
 -- hardware trigger, the isolation while loading, ready/valid with back pressure, the result ring (count, magic,
--- capacity, the two published frames), a sample write that collides with a result write, the PS read of the
--- count, the sticky DFX error (result_fault = 5), and a window that loses a sample (window_overflow, halt).
--- tb_dfx_control: arm, trigger, decouple, wait for reset, done pulse, timeout, event error, capture reset and an
--- invalid target (11).
+-- capacity, the two published frames), a sample write that collides with a result write and the PS read of the
+-- count.
+-- tb_dfx_control: arm, trigger, decouple, wait for reset, done pulse and the isolation of ready and result_valid.
 -- 
 ----------------------------------------------------------------------------------
 
@@ -46,29 +45,25 @@ architecture test of tb_inference_scheduler is
     -- BRAM buses: writer (wa, wd), BRAM port (ba, bd)
     signal wa, wd, ba, bd, commit_count : std_logic_vector(31 downto 0);
     signal we, bwe : std_logic_vector(3 downto 0);
-    signal wen, ben, commit, fault : std_logic;
-    -- Windows of the runner, and a switch that stops the network from taking samples
-    signal window_rst, window_ready, window_overflow : std_logic;
-    signal stall : boolean := false;
+    signal wen, ben, commit : std_logic;
+    -- Windows of the runner
+    signal window_rst, window_ready : std_logic;
     -- DFX: requests of the scheduler, state of dfx_control and the signals of the DFX controller that the test drives
-    signal cfg_request,cfg_done,cfg_ready,cfg_error : std_logic := '0';
-    signal armed, rm_decouple, event_error : std_logic := '0';
+    signal cfg_request,cfg_done,cfg_ready : std_logic := '0';
+    signal armed, rm_decouple : std_logic := '0';
     signal rm_resetn : std_logic := '1';
-    signal isolate, partition_rst : std_logic;
     signal triggers : std_logic_vector(2 downto 0);
-    -- Reconfigurable partition (modelled below) and the network side of the isolation
-    signal rp_start, rp_valid, rp_ready, rp_idle, rp_result_valid : std_logic := '0';
-    signal rp_data : std_logic_vector(95 downto 0);
+    -- Reconfigurable partition (modelled below): what it says, and what the runner sees of it through dfx_control
+    signal rp_ready, rp_result_valid : std_logic := '0';
     signal rp_class : std_logic_vector(2 downto 0);
     signal cfg_target : std_logic_vector(1 downto 0);
-    signal nn_start, nn_valid, nn_ready, nn_idle, nn_result_valid : std_logic := '0';
+    signal nn_valid, nn_ready, nn_result_valid : std_logic := '0';
     signal nn_data : std_logic_vector(95 downto 0);
-    signal nn_class : std_logic_vector(2 downto 0);
-    signal run_start, run_abort, run_normalize, run_idle, run_done, run_fault : std_logic;
+    signal run_start, run_normalize, run_done : std_logic;
     signal run_classes : std_logic_vector(8 downto 0);
     signal result_bits, result_sequence : std_logic_vector(31 downto 0);
     signal result_publish, result_en, result_grant : std_logic;
-    signal result_addr, result_data, result_fault : std_logic_vector(31 downto 0);
+    signal result_addr, result_data : std_logic_vector(31 downto 0);
     signal result_we : std_logic_vector(3 downto 0);
     -- The result ring starts at byte 10304 of the BRAM
     constant RESULT_BASE : natural := 10304/4;
@@ -112,30 +107,27 @@ begin
     clk<=not clk after 4 ns;
     -- Two writers share the BRAM through the arbiter: the samples, and the result ring (byte 10304)
     writer: entity work.bram_writer generic map(256,10,64)
-        port map(clk,rst,sample_data,sample_valid,wa,wd,wen,we,x"00000000");
+        port map(clk,rst,sample_data,sample_valid,wa,wd,wen,we);
     result_writer: entity work.bram_writer generic map(256,2,16,10304)
         port map(clk,rst,result_bits & result_sequence,result_publish,
-                 result_addr,result_data,result_en,result_we,result_fault,result_grant);
-    arb: entity work.bram_arbiter
-        port map(wa,wd,wen,we,commit,commit_count,fault,ba,bd,ben,bwe,
                  result_addr,result_data,result_en,result_we,result_grant);
-    -- The inference path: scheduler, runner (with the windows), DFX control, isolation
+    arb: entity work.bram_arbiter
+        port map(wa,wd,wen,we,commit,commit_count,ba,bd,ben,bwe,
+                 result_addr,result_data,result_en,result_we,result_grant);
+    -- The inference path: scheduler, runner (with the windows), DFX control
     dut: entity work.inference_scheduler
-        port map(clk,rst,commit,commit_count,fault,
-                 window_rst,window_ready,window_overflow,
-                 run_start,run_abort,run_normalize,run_idle,run_done,run_fault,run_classes,
-                 cfg_ready,cfg_request,cfg_target,cfg_done,cfg_error,
-                 result_bits,result_sequence,result_publish,result_fault);
+        port map(clk,rst,commit,commit_count,
+                 window_rst,window_ready,
+                 run_start,run_normalize,run_done,run_classes,
+                 cfg_ready,cfg_request,cfg_target,cfg_done,
+                 result_bits,result_sequence,result_publish);
     runner: entity work.network_runner
-        port map(clk,rst,sample_data,sample_valid,window_rst,window_ready,window_overflow,
-                 run_start,run_abort,run_normalize,run_idle,run_done,run_fault,run_classes,
-                 nn_start,nn_data,nn_valid,nn_ready,nn_idle,nn_result_valid,nn_class);
-    dfx: entity work.dfx_control generic map(64)
-        port map(clk,rst,'0',armed,cfg_request,cfg_target,cfg_ready,cfg_done,cfg_error,
-                 triggers,rm_decouple,rm_resetn,event_error,isolate,partition_rst);
-    isolation: entity work.nn_isolation
-        port map(isolate,nn_start,nn_valid,nn_data,nn_ready,nn_idle,nn_result_valid,nn_class,
-                 rp_start,rp_valid,rp_data,rp_ready,rp_idle,rp_result_valid,rp_class);
+        port map(clk,rst,sample_data,sample_valid,window_rst,window_ready,
+                 run_start,run_normalize,run_done,run_classes,
+                 nn_data,nn_valid,nn_ready,nn_result_valid,rp_class);
+    dfx: entity work.dfx_control
+        port map(clk,rst,armed,cfg_request,cfg_target,cfg_ready,cfg_done,
+                 triggers,rm_decouple,rm_resetn,rp_ready,rp_result_valid,nn_ready,nn_result_valid);
     -- Port B writes and independent PS read of committed count on A.
     process(clk)
     begin
@@ -150,7 +142,7 @@ begin
         end if;
     end process;
     -- The network is not ready every 7th clock: back pressure on the sample stream
-    rp_ready <= '1' when ticks mod 7 /=0 and not stall else '0';
+    rp_ready <= '1' when ticks mod 7 /=0 else '0';
     -- RM deliberately sees no filter/model inputs. Scoreboard independently
     -- knows the intended order, and checks every transferred 96-bit sample.
     process(clk)
@@ -163,11 +155,11 @@ begin
         if rising_edge(clk) then
             rp_result_valid<='0';
             if rst='1' then
-                rp_idle<='1'; rm_decouple<='0'; rm_resetn<='1'; starts<=0; configs<=0; transfers<=0;
+                rm_decouple<='0'; rm_resetn<='1'; starts<=0; configs<=0; transfers<=0;
                 model:=0; active:=false; result_delay:=0; cfg_wait:=0;
             else
                 if triggers/="000" and cfg_wait=0 then
-                    assert not active and rp_idle='1' and isolate='1' and partition_rst='1' severity failure;
+                    assert not active and cfg_ready='0' severity failure;
                     if configs mod 4=0 or configs mod 4=2 then expected_model:=1;
                     elsif configs mod 4=1 then expected_model:=2;
                     else expected_model:=0; end if;
@@ -178,30 +170,29 @@ begin
                     if cfg_wait=2 then rm_decouple<='0'; end if;
                     if cfg_wait=0 then rm_resetn<='1'; end if;
                 end if;
-                if isolate='1' then
-                    assert nn_ready='0' and nn_idle='0' and nn_result_valid='0' and
-                           rp_start='0' and rp_valid='0' and rp_data=x"000000000000000000000000"
+                if cfg_ready='0' then
+                    assert nn_ready='0' and nn_result_valid='0' and nn_valid='0'
                            report "Partition isolation failed" severity failure;
                 end if;
-                if rp_start='1' then
-                    assert not active and cfg_wait=0 severity failure;
-                    frame:=starts/9; mode:=starts mod 3;
-                    if frame mod 2=0 then expected_model:=(starts mod 9)/3;
-                    else expected_model:=2-(starts mod 9)/3; end if;
-                    assert model=expected_model report "Wrong model sequence" severity failure;
-                    n:=0; starts<=starts+1; active:=true; rp_idle<='0';
+                if held then
+                    assert nn_valid='1' and nn_data=held_data report "Ready/valid data not held" severity failure;
                 end if;
-                if held and run_abort='0' then  -- only an abort of the scheduler may take back an offered sample
-                    assert rp_valid='1' and rp_data=held_data report "Ready/valid data not held" severity failure;
-                end if;
-                held:=rp_valid='1' and rp_ready='0';
-                if held then held_data:=rp_data; end if;
-                if rp_valid='1' and rp_ready='1' then
-                    assert active and n<147 severity failure;
+                held:=nn_valid='1' and rp_ready='0';
+                if held then held_data:=nn_data; end if;
+                if nn_valid='1' and rp_ready='1' then
+                    if not active then  -- the first sample of a window starts a run
+                        assert cfg_wait=0 severity failure;
+                        frame:=starts/9; mode:=starts mod 3;
+                        if frame mod 2=0 then expected_model:=(starts mod 9)/3;
+                        else expected_model:=2-(starts mod 9)/3; end if;
+                        assert model=expected_model report "Wrong model sequence" severity failure;
+                        n:=0; starts<=starts+1; active:=true;
+                    end if;
+                    assert n<147 severity failure;
                     seq:=PRE_ARM+1+frame+n;
-                    assert rp_data=packed(seq,mode,model/=0) report
+                    assert nn_data=packed(seq,mode,model/=0) report
                         "Incorrect sample: model " & integer'image(model) & " mode " & integer'image(mode) &
-                        " sequence " & integer'image(seq) & " got " & to_hstring(rp_data) &
+                        " sequence " & integer'image(seq) & " got " & to_hstring(nn_data) &
                         " expected " & to_hstring(packed(seq,mode,model/=0)) severity failure;
                     n:=n+1; transfers<=transfers+1;
                     if n=147 then result_delay:=9; end if;
@@ -210,14 +201,14 @@ begin
                     result_delay:=result_delay-1;
                     if result_delay=0 then
                         rp_class<=std_logic_vector(to_unsigned((3*model+mode) mod 5,3));
-                        rp_result_valid<='1'; rp_idle<='1'; active:=false;
+                        rp_result_valid<='1'; active:=false;
                     end if;
                 end if;
             end if;
         end if;
     end process;
     process
-        -- Test sequence: samples before arming, arm, two frames, the result ring, a DFX error, then a window overflow.
+        -- Test sequence: samples before arming, arm, two frames, the result ring.
         -- write_sample: one sample, then a pause.
         procedure write_sample(seq:natural) is
         begin
@@ -255,24 +246,7 @@ begin
         assert mem(RESULT_BASE+5)(26 downto 0)=expected and mem(RESULT_BASE+7)(26 downto 0)=expected severity failure;
         report "PASS: result ring commits and matching window sequences";
         report "PASS: 18 sequential inferences, 4 reconfigurations, 2646 samples from the windows, normalization, writer contention, PS reads";
-        -- A DFX error must isolate the partition and stop the scheduler, and stay latched
-        event_error<='1'; wait for 24 ns;
-        assert cfg_error='1' and isolate='1' and cfg_ready='0' and result_fault=x"00000005"
-            report "DFX error not propagated" severity failure;
-        event_error<='0'; wait for 24 ns;
-        assert cfg_error='1' and isolate='1' report "DFX error not latched" severity failure;
-        report "PASS: DFX hardware-trigger sequencing, isolation and sticky error propagation";
-        -- A window that has no room for a sample must stop the scheduler: reset, start a frame, let the network take no
-        -- samples and write until the windows (512 samples) are full
-        rst<='1'; wait for 40 ns; rst<='0'; wait for 80 ns;
-        stall<=true;
-        for i in 0 to 147 loop write_sample(i); end loop;
-        assert starts=1 and window_overflow='0' and result_fault=x"00000000" report "Frame did not start" severity failure;
-        for i in 147 to 147+512 loop write_sample(i); end loop;
-        wait for 100 ns;
-        assert window_overflow='1' and cfg_error='0' and result_fault=x"00000005"
-            report "Window overflow not detected" severity failure;
-        report "PASS: a window that loses a sample stops the scheduler";
+        report "PASS: DFX hardware-trigger sequencing and isolation while loading";
         finish;
     end process;
     process
@@ -283,60 +257,42 @@ begin
     end process;
 end architecture;
 
--- Testbench of dfx_control alone: trigger, decouple, reset and completion, then the error cases
+-- Testbench of dfx_control alone: trigger, decouple, reset and completion, and the isolation of ready and result_valid
 library ieee;
 use ieee.std_logic_1164.all;
 use std.env.all;
 entity tb_dfx_control is end;
 architecture test of tb_dfx_control is
     signal clk : std_logic := '0';
-    signal rst, capture_rst, armed, request, decouple, error_in : std_logic := '0';
-    signal resetn : std_logic := '1';
+    signal rst, armed, request, decouple : std_logic := '0';
+    signal resetn, rp_ready, rp_result_valid : std_logic := '1';
     signal target : std_logic_vector(1 downto 0) := "01";
-    signal ready, done, failed, isolate, partition_rst : std_logic;
+    signal ready, done, nn_ready, nn_result_valid : std_logic;
     signal triggers : std_logic_vector(2 downto 0);
 begin
     clk<=not clk after 4 ns;
-    dut: entity work.dfx_control generic map(16)
-        port map(clk,rst,capture_rst,armed,request,target,ready,done,failed,
-                 triggers,decouple,resetn,error_in,isolate,partition_rst);
+    dut: entity work.dfx_control
+        port map(clk,rst,armed,request,target,ready,done,
+                 triggers,decouple,resetn,rp_ready,rp_result_valid,nn_ready,nn_result_valid);
     process
         procedure tick is
         begin wait until rising_edge(clk); wait for 1 ns; end;
-        procedure boot is
-        begin
-            rst<='1'; armed<='0'; request<='0'; decouple<='0'; resetn<='1'; capture_rst<='0'; error_in<='0';
-            tick; rst<='0'; tick;
-            assert ready='0' and isolate='1' and triggers="000" severity failure;
-            armed<='1'; tick;
-            assert ready='1' and isolate='0' severity failure;
-        end;
-        procedure start_load is
-        begin
-            request<='1'; tick; request<='0';
-            assert triggers="010" and isolate='1' and partition_rst='1' and done='0' severity failure;
-        end;
     begin
-        boot; start_load;
+        rst<='1'; tick; rst<='0'; tick;
+        assert ready='0' and triggers="000" and nn_ready='0' and nn_result_valid='0' severity failure;
+        armed<='1'; tick;
+        assert ready='1' and nn_ready='1' and nn_result_valid='1' severity failure;
+        request<='1'; tick; request<='0';
+        assert triggers="010" and ready='0' and done='0' and nn_ready='0' and nn_result_valid='0' severity failure;
         for i in 1 to 3 loop tick; assert done='0' and triggers="010" severity failure; end loop;
         decouple<='1'; resetn<='0'; tick;
-        assert triggers="000" and isolate='1' severity failure;
+        assert triggers="000" and ready='0' severity failure;
         decouple<='0'; tick;
-        assert done='0' and isolate='1' severity failure;
+        assert done='0' and ready='0' severity failure;
         resetn<='1'; tick;
-        assert done='1' and ready='1' and isolate='0' severity failure;
+        assert done='1' and ready='1' and nn_ready='1' severity failure;
         tick; assert done='0' severity failure;
-        boot; start_load;
-        for i in 1 to 20 loop tick; end loop;
-        assert failed='1' and isolate='1' and done='0' and triggers="000" severity failure;
-        boot; start_load; decouple<='1'; tick; error_in<='1'; tick;
-        assert failed='1' and isolate='1' and done='0' severity failure;
-        boot; capture_rst<='1'; tick;
-        assert failed='1' and isolate='1' severity failure;
-        capture_rst<='0'; tick; assert failed='1' severity failure;
-        boot; target<="11"; request<='1'; tick;
-        assert failed='1' and isolate='1' and triggers="000" severity failure;
-        report "PASS: arm, trigger, decouple, wait for reset, completion pulse, timeout, configuration error, capture reset, invalid target";
+        report "PASS: arm, trigger, decouple, wait for reset, completion pulse, isolation";
         finish;
     end process;
 end architecture;

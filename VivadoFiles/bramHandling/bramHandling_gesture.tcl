@@ -9,11 +9,10 @@ create_bd_port -dir I -type rst rst
 set_property CONFIG.POLARITY ACTIVE_HIGH [get_bd_ports rst]
 create_bd_port -dir I -from 319 -to 0 sample_data
 create_bd_port -dir I sample_valid
-create_bd_port -dir I -from 31 -to 0 sample_fault
 
 # Static inference interface: what the sample writer commits, and the results to store. The network runner takes its
 # windows from the sample stream (imu_window), not from this memory.
-foreach {name dir width} {commit_valid O 1 commit_count O 32 capture_fault O 1 result_bits I 32 result_sequence I 32 result_publish I 1 result_fault I 32} {
+foreach {name dir width} {commit_valid O 1 commit_count O 32 result_bits I 32 result_sequence I 32 result_publish I 1} {
     if {$width == 1} {create_bd_port -dir $dir $name} else {create_bd_port -dir $dir -from [expr {$width-1}] -to 0 $name}
 }
 
@@ -27,7 +26,7 @@ set_property CONFIG.CONST_VAL 0 [get_bd_cells zero]
 connect_bd_intf_net [get_bd_intf_ports BRAM_PORTA] [get_bd_intf_pins ring_mem/BRAM_PORTA]
 connect_bd_net [get_bd_ports clk] [get_bd_pins BramWriter/clk] [get_bd_pins ring_mem/clkb]
 connect_bd_net [get_bd_pins zero/dout] [get_bd_pins ring_mem/rstb]
-foreach port {rst sample_data sample_valid sample_fault} {
+foreach port {rst sample_data sample_valid} {
     connect_bd_net [get_bd_ports $port] [get_bd_pins BramWriter/$port]
 }
 # Reuse the same writer in the unused BRAM region, with independent commit count.
@@ -39,7 +38,6 @@ connect_bd_net [get_bd_ports result_sequence] [get_bd_pins ResultData/In0]
 connect_bd_net [get_bd_ports result_bits] [get_bd_pins ResultData/In1]
 connect_bd_net [get_bd_pins ResultData/dout] [get_bd_pins ResultWriter/sample_data]
 connect_bd_net [get_bd_ports result_publish] [get_bd_pins ResultWriter/sample_valid]
-connect_bd_net [get_bd_ports result_fault] [get_bd_pins ResultWriter/sample_fault]
 connect_bd_net [get_bd_ports clk] [get_bd_pins ResultWriter/clk]
 connect_bd_net [get_bd_ports rst] [get_bd_pins ResultWriter/rst]
 create_bd_cell -type module -reference bram_arbiter BramArbiter
@@ -56,7 +54,7 @@ foreach {from to} {bram_addr writer_addr bram_din writer_data bram_en writer_en 
 foreach {from to} {bram_addr addrb bram_din dinb bram_en enb bram_we web} {
     connect_bd_net [get_bd_pins BramArbiter/$from] [get_bd_pins ring_mem/$to]
 }
-foreach port {commit_valid commit_count capture_fault} {
+foreach port {commit_valid commit_count} {
     connect_bd_net [get_bd_ports $port] [get_bd_pins BramArbiter/$port]
 }
 regenerate_bd_layout

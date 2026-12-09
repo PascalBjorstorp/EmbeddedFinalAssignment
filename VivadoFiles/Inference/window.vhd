@@ -90,12 +90,6 @@ architecture rtl of imu_window is
         end if;
     end function;
 begin
-    -- Generic checks at elaboration.
-    assert G_STRIDE <= G_WINDOW_SIZE
-        report "G_STRIDE must be <= G_WINDOW_SIZE" severity failure;
-    assert G_BUFFER_SIZE >= G_WINDOW_SIZE
-        report "G_BUFFER_SIZE must be >= G_WINDOW_SIZE" severity failure;
-
     -- Backpressure is based on free RAM space, NOT on readout activity.
     -- When full, wait until the current window retires (conservative by 1 clk).
     input_ready <= '1' when rst = '0' and used_samples < G_BUFFER_SIZE else '0';

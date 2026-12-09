@@ -8,8 +8,8 @@
 -- Project Name: 
 -- Target Devices: 
 -- Tool Versions: 
--- Description: SPI master for the IMU (LSM6DSO32). After reset it writes the configuration registers, reads them back to
---              verify the sensor, and then reads the one register that addr1 asks for, one byte per transaction.
+-- Description: SPI master for the IMU (LSM6DSO32). After reset it writes the configuration registers and then reads the
+--              one register that addr1 asks for, one byte per transaction.
 -- 
 -- Dependencies: 
 -- 
@@ -20,9 +20,7 @@
 -- Write (s_conf_1..3): a 16 bit word, address then value, then chip select high for 15 clocks.
 -- Read (s1..s6): chip select low, the address with bit 7 set (read), 8 clocks of pause, then the 8 data bits.
 -- Configuration words: enable BDU and automatic address increment, accelerometer 833 Hz, gyroscope 833 Hz.
--- Verification: WHO_AM_I (expected 0x6C) and the three configuration registers are read back first. data_ready
--- is only given when this has passed. A wrong byte stops the block in s_error with data1 = 0xFF (all LEDs on)
--- until reset. A high en in the idle state (s0) starts the configuration and verification again.
+-- A high en in the idle state (s0) starts the configuration again.
 -- 
 ----------------------------------------------------------------------------------
 
@@ -41,7 +39,7 @@ entity CTRL is
 
            -- to addrSM
            data1 : out STD_LOGIC_VECTOR (7 downto 0);             -- the byte that was read
-           data_ready : out STD_LOGIC;                            -- data1 is a new byte (only after the verification)
+           data_ready : out STD_LOGIC;                            -- data1 is a new byte
 
            -- SPI bus
            cs : out STD_LOGIC;                                    -- chip select, active low
@@ -72,11 +70,6 @@ architecture fsm_ctrl of CTRL is
    -- signal count_long :unsigned(27 downto 0);
 
    signal conf_flag: std_logic:='0';                         -- all configuration words are written
-   -- Read back WHO_AM_I and the three configuration registers before acquisition.
-   type verify_rom_type is array (0 to 3) of std_logic_vector(15 downto 0);
-   constant verify_rom : verify_rom_type := (x"0F6C", x"1244", x"1070", x"1170"); -- register address and expected value
-   signal verify_index : integer range 0 to 3 := 0;          -- register being verified
-   signal verified : std_logic := '0';                       -- the configuration is read back correctly
    TYPE STATE_TYPE IS (
       s0,                                                    -- idle: choose between configuration and a read
       s1,                                                    -- chip select low, load the address
@@ -87,8 +80,7 @@ architecture fsm_ctrl of CTRL is
       s6,                                                    -- the read is done
       s_conf_1,                                              -- load the configuration word
       s_conf_2,                                              -- send the 16 bits of the word
-      s_conf_3, --delay 15
-      s_error                                                -- verification failed
+      s_conf_3 --delay 15
    );
 
    -- State vector declaration
@@ -121,8 +113,6 @@ begin
 
         conf_index <= conf_rom'low;
         conf_flag <= '0';
-        verified <= '0';
-        verify_index <= 0;
 
 
       ELSIF (clk'EVENT AND clk = '1') THEN
@@ -140,15 +130,9 @@ begin
              if en = '1' then
                 conf_index <= conf_rom'low;
                 conf_flag <= '0';
-                verified <= '0';
-                verify_index <= 0;
             end if;
-         WHEN s1 =>                                          -- the register to verify, then the one asked for in addr1, with the read bit
-            if verified = '0' then
-                addr_reg <= '1' & verify_rom(verify_index)(14 downto 8);
-            else
-                addr_reg <= '1' & addr1(6 downto 0);
-            end if;
+         WHEN s1 =>                                          -- the register asked for in addr1, with the read bit
+            addr_reg <= '1' & addr1(6 downto 0);
          --addr_reg <= '1' & "0110100";
          WHEN s2 =>                                          -- shift the address out
             addr_reg <= addr_reg(6 downto 0) & '0';
@@ -159,14 +143,6 @@ begin
             data_reg <= data_reg(6 downto 0) & MISO ;
             count <= count +1;
 
-         WHEN s5 =>                                          -- while verifying: a correct byte moves on to the next register
-            if verified = '0' and data_reg = verify_rom(verify_index)(7 downto 0) then
-                if verify_index = verify_rom'high then
-                    verified <= '1';
-                else
-                    verify_index <= verify_index + 1;
-                end if;
-            end if;
          WHEN s_conf_1 =>                                    -- load the next configuration word
             addr_reg_conf <= conf_rom(conf_index);
             count_conf <= (others => '0');
@@ -201,7 +177,7 @@ begin
         count,
         count_conf,
         conf_flag,
-        conf_index, verified, verify_index, data_reg
+        conf_index
     )
    ----------------------------------------------------------------------------
    BEGIN
@@ -233,14 +209,8 @@ begin
             next_state <= s4;
          END IF;
 
-      WHEN s5 =>                                             -- a wrong byte while verifying is an error
-            if verified = '0' and data_reg /= verify_rom(verify_index)(7 downto 0) then
-                next_state <= s_error;
-            else
-                next_state <= s6;
-            end if;
-      WHEN s_error =>                                        -- stay until reset
-            next_state <= s_error; -- Reset BTN0 to retry a failed configuration.
+      WHEN s5 =>
+            next_state <= s6;
       WHEN s6 =>                                             -- one byte done
             --       IF (next_reg = '1' ) THEN
             next_state <= s0;
@@ -270,8 +240,6 @@ begin
              next_state <= s_conf_3;
          END IF;
 
-      WHEN OTHERS =>
-         next_state <= s0;
       END CASE;
 
    END PROCESS nextstate;
@@ -280,7 +248,7 @@ begin
    ----------------------------------------------------------------------------
    -- Outputs of the SPI bus. cs, MOSI and the byte keep their value in states that do not set them.
    output : PROCESS (
-        current_state, clk, addr_reg, addr_reg_conf, data_reg, verified
+        current_state, clk, addr_reg, addr_reg_conf, data_reg
     )
    ----------------------------------------------------------------------------
    BEGIN
@@ -309,10 +277,10 @@ begin
       WHEN s4 =>                                             -- SCLK clocks the data in
          SCLK<= not clk;
          cs<= '0';
-      WHEN s5 =>                                             -- the byte is output, data_ready only when verified
+      WHEN s5 =>                                             -- the byte is output
          SCLK <= '0';
          data1<=data_reg;
-         data_ready <= verified;
+         data_ready <= '1';
        WHEN s6 =>                                            -- data_ready low again
          SCLK<='0';
          data1<=data_reg;
@@ -330,15 +298,6 @@ begin
          SCLK<='0';
          cs <= '1';
 
-
-      WHEN s_error =>                                        -- bus idle, all LEDs on
-         cs <= '1';
-         SCLK <= '0';
-         MOSI <= '0';
-         data1 <= x"FF"; -- All connected LEDs on: configuration readback failed.
-         data_ready <= '0';
-      WHEN OTHERS =>
-         NULL;
       END CASE;
 
    END PROCESS output;

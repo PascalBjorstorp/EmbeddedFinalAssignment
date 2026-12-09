@@ -5,9 +5,9 @@ foreach {name freq} {clk 125000000 icap_clk 100000000} {
     create_bd_port -dir I -type clk $name
     set_property CONFIG.FREQ_HZ $freq [get_bd_ports $name]
 }
-foreach name {rst_n icap_rst_n capture_rst} {
+foreach name {rst_n icap_rst_n} {
     create_bd_port -dir I -type rst $name
-    set_property CONFIG.POLARITY [expr {$name eq "capture_rst" ? "ACTIVE_HIGH" : "ACTIVE_LOW"}] [get_bd_ports $name]
+    set_property CONFIG.POLARITY ACTIVE_LOW [get_bd_ports $name]
 }
 create_bd_intf_port -mode Slave -vlnv xilinx.com:interface:aximm_rtl:1.0 S_AXI_REG
 set_property -dict [list CONFIG.PROTOCOL AXI4LITE CONFIG.DATA_WIDTH 32 CONFIG.ADDR_WIDTH 32] [get_bd_intf_ports S_AXI_REG]
@@ -31,7 +31,6 @@ connect_bd_intf_net [get_bd_intf_pins Registers/M00_AXI] [get_bd_intf_pins Contr
 connect_bd_intf_net [get_bd_intf_pins Registers/M01_AXI] [get_bd_intf_pins Arm/S_AXI]
 connect_bd_intf_net [get_bd_intf_pins Controller/M_AXI_MEM] [get_bd_intf_ports M_AXI_MEM]
 create_bd_cell -type module -reference dfx_control Control
-create_bd_cell -type module -reference nn_isolation Isolation
 create_bd_cell -type inline_hdl -vlnv xilinx.com:inline_hdl:ilvector_logic:1.0 reset_high
 set_property -dict [list CONFIG.C_OPERATION not CONFIG.C_SIZE 1] [get_bd_cells reset_high]
 create_bd_cell -type inline_hdl -vlnv xilinx.com:inline_hdl:ilconstant:1.0 zero
@@ -42,22 +41,13 @@ connect_bd_net [get_bd_pins reset_high/Res] [get_bd_pins Control/rst]
 connect_bd_net [get_bd_ports clk] [get_bd_pins Controller/clk] [get_bd_pins Registers/aclk] [get_bd_pins Arm/s_axi_aclk] [get_bd_pins Control/clk]
 connect_bd_net [get_bd_ports icap_clk] [get_bd_pins Controller/icap_clk] [get_bd_pins ICAP/icap_clk] [get_bd_pins ICAP/s00_axi_aclk]
 connect_bd_net [get_bd_ports icap_rst_n] [get_bd_pins Controller/icap_reset] [get_bd_pins ICAP/s00_axi_aresetn]
-connect_bd_net [get_bd_ports capture_rst] [get_bd_pins Control/capture_rst]
 connect_bd_net [get_bd_pins Arm/gpio_io_o] [get_bd_pins Control/armed]
-foreach {a b} {triggers hw_triggers rm_decouple rm_decouple rm_resetn rm_reset event_error event_error} {
+foreach {a b} {triggers hw_triggers rm_decouple rm_decouple rm_resetn rm_reset} {
     connect_bd_net [get_bd_pins Control/$a] [get_bd_pins Controller/vsm_network_$b]
 }
-connect_bd_net [get_bd_pins Control/isolate] [get_bd_pins Isolation/isolate]
-foreach {p dir width} {cfg_request I 1 cfg_target I 2 cfg_ready O 1 cfg_done O 1 cfg_error O 1 partition_rst O 1} {
+foreach {p dir width} {cfg_request I 1 cfg_target I 2 cfg_ready O 1 cfg_done O 1 nn_ready O 1 nn_result_valid O 1 rp_ready I 1 rp_result_valid I 1} {
     if {$width == 1} {create_bd_port -dir $dir $p} else {create_bd_port -dir $dir -from [expr {$width-1}] -to 0 $p}
     connect_bd_net [get_bd_ports $p] [get_bd_pins Control/$p]
-}
-foreach {p dir width} {
-    nn_start I 1 nn_valid I 1 nn_data I 96 nn_ready O 1 nn_idle O 1 nn_result_valid O 1 nn_class O 3
-    rp_start O 1 rp_valid O 1 rp_data O 96 rp_ready I 1 rp_idle I 1 rp_result_valid I 1 rp_class I 3
-} {
-    if {$width == 1} {create_bd_port -dir $dir $p} else {create_bd_port -dir $dir -from [expr {$width-1}] -to 0 $p}
-    connect_bd_net [get_bd_ports $p] [get_bd_pins Isolation/$p]
 }
 # Registers are mapped from the top-level PS address space.
 assign_bd_address -offset 0x40020000 -range 0x1000 [get_bd_addr_segs Controller/s_axi_reg/Reg]

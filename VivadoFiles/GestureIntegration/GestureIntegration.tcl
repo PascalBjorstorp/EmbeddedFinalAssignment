@@ -3,7 +3,6 @@ current_bd_design GestureIntegration
 create_bd_intf_port -mode Master -vlnv xilinx.com:interface:ddrx_rtl:1.0 DDR
 create_bd_intf_port -mode Master -vlnv xilinx.com:display_processing_system7:fixedio_rtl:1.0 FIXED_IO
 foreach name {CS MOSI SCLK} {create_bd_port -dir O $name}
-create_bd_port -dir O -from 7 -to 0 led
 create_bd_port -dir I MISO
 create_bd_port -dir I en
 create_bd_port -dir I -type clk sysclk
@@ -24,7 +23,7 @@ foreach {design instance} {
     set_property -dict [list CONFIG.ACTIVE_SIM_BD $design.bd CONFIG.ACTIVE_SYNTH_BD $design.bd CONFIG.ENABLE_DFX 0 CONFIG.LIST_SIM_BD $design.bd CONFIG.LIST_SYNTH_BD $design.bd CONFIG.LOCK_PROPAGATE 0] $cell
     set_property SELECTED_SIM_MODEL rtl $cell
 }
-foreach pin {CS MOSI SCLK led MISO en sysclk} {
+foreach pin {CS MOSI SCLK MISO en sysclk} {
     connect_bd_net [get_bd_ports $pin] [get_bd_pins IMU_Data_fetcher_0/$pin]
 }
 foreach cell {DataHandler_0 bramHandling_0 ps_side_0 Inference_0 DFX_0} {
@@ -35,16 +34,13 @@ connect_bd_net [get_bd_pins ps_side_0/capture_rst] [get_bd_pins IMU_Data_fetcher
 foreach {out in} {clk_out fetch_clk dataOUT data_in dataReady activate} {
     connect_bd_net [get_bd_pins IMU_Data_fetcher_0/$out] [get_bd_pins DataHandler_0/$in]
 }
-foreach port {sample_data sample_valid sample_fault} {
-    connect_bd_net [get_bd_pins DataHandler_0/$port] [get_bd_pins bramHandling_0/$port]
-}
-# The network runner takes the same samples into its windows.
+# The BRAM writer and the network runner take the same samples.
 foreach port {sample_data sample_valid} {
-    connect_bd_net [get_bd_pins DataHandler_0/$port] [get_bd_pins Inference_0/$port]
+    connect_bd_net [get_bd_pins DataHandler_0/$port] [get_bd_pins bramHandling_0/$port] [get_bd_pins Inference_0/$port]
 }
 connect_bd_net [get_bd_pins DataHandler_0/sample_reset] [get_bd_pins bramHandling_0/rst]
 connect_bd_net [get_bd_pins DataHandler_0/sample_reset] [get_bd_pins Inference_0/rst]
-foreach port {commit_valid commit_count capture_fault result_bits result_sequence result_publish result_fault} {
+foreach port {commit_valid commit_count result_bits result_sequence result_publish} {
     connect_bd_net [get_bd_pins Inference_0/$port] [get_bd_pins bramHandling_0/$port]
 }
 # The first real RM, with the same boundary for all future networks.
@@ -52,16 +48,21 @@ set network [create_bd_cell -type container -reference GeoCNN NeuralNetwork_0]
 set_property -dict [list CONFIG.ACTIVE_SIM_BD GeoCNN.bd CONFIG.ACTIVE_SYNTH_BD GeoCNN.bd CONFIG.ENABLE_DFX 1 CONFIG.LIST_SIM_BD GeoCNN.bd CONFIG.LIST_SYNTH_BD GeoCNN.bd CONFIG.LOCK_PROPAGATE 0] $network
 set_property SELECTED_SIM_MODEL rtl $network
 connect_bd_net [get_bd_ports sysclk] [get_bd_pins NeuralNetwork_0/clk]
-connect_bd_net [get_bd_pins DFX_0/partition_rst] [get_bd_pins NeuralNetwork_0/rst]
-connect_bd_net [get_bd_pins DataHandler_0/sample_reset] [get_bd_pins DFX_0/capture_rst]
 foreach p {icap_clk rst_n icap_rst_n} {
     connect_bd_net [get_bd_pins ps_side_0/$p] [get_bd_pins DFX_0/$p]
 }
-foreach p {start data valid ready idle result_valid class} {
-    connect_bd_net [get_bd_pins Inference_0/nn_$p] [get_bd_pins DFX_0/nn_$p]
-    connect_bd_net [get_bd_pins DFX_0/rp_$p] [get_bd_pins NeuralNetwork_0/nn_$p]
+# The network is free running: samples and classes go straight to the partition, only ready and result_valid pass
+# dfx_control, which holds the partition in reset while it is not coupled (cfg_ready low).
+foreach p {data valid} {
+    connect_bd_net [get_bd_pins Inference_0/nn_$p] [get_bd_pins NeuralNetwork_0/nn_$p]
 }
-foreach p {cfg_request cfg_target cfg_ready cfg_done cfg_error} {
+connect_bd_net [get_bd_pins NeuralNetwork_0/nn_class] [get_bd_pins Inference_0/nn_class]
+foreach p {ready result_valid} {
+    connect_bd_net [get_bd_pins NeuralNetwork_0/nn_$p] [get_bd_pins DFX_0/rp_$p]
+    connect_bd_net [get_bd_pins DFX_0/nn_$p] [get_bd_pins Inference_0/nn_$p]
+}
+connect_bd_net [get_bd_pins DFX_0/cfg_ready] [get_bd_pins Inference_0/cfg_ready] [get_bd_pins NeuralNetwork_0/rst_n]
+foreach p {cfg_request cfg_target cfg_done} {
     connect_bd_net [get_bd_pins Inference_0/$p] [get_bd_pins DFX_0/$p]
 }
 connect_bd_intf_net [get_bd_intf_pins ps_side_0/M_AXI_DFX] [get_bd_intf_pins DFX_0/S_AXI_REG]

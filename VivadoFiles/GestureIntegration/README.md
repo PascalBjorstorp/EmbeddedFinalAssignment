@@ -37,7 +37,7 @@ The top-level GestureIntegration BD connects six static containers and one recon
 
 Constants and reset OR use inline HDL. The scheduler is connected to the commit events of the circular buffer and the real GeoCNN RM; the network runner takes the same samples as the BRAM writer into its windows. The scheduler remains disarmed until the PS provisions the available real partial bitstreams. No fabricated classifications or reconfiguration acknowledgements are generated.
 
-`NeuralNetwork/GeoCNN.tcl` creates the first RM using the actual HLS feature extractor and classifier. The 96-bit input stream and 32-bit physical feature stream use ready/valid handshakes; the latter carries 27 useful bits. `nn_interface.vhd` gates one window transaction and maps the class-valid pulse back to the static runner. Both HLS cores share the partition reset and clock. The RM sees no filter or model ID.
+`NeuralNetwork/GeoCNN.tcl` creates the first RM using the actual HLS feature extractor and classifier. The 96-bit input stream and 32-bit physical feature stream use ready/valid handshakes; the latter carries 27 useful bits. The partition boundary is the free running ready/valid stream of the cores (valid, data, ready, result_valid, class) plus the clock and the reset, which is low until `dfx_control` reports the partition coupled (`cfg_ready`); there is no adapter in the RM. Both HLS cores share that reset and clock. The RM sees no filter or model ID.
 
 The first DFX configuration is `config_0`, partition `GestureIntegration_i/NeuralNetwork_0`, default RM `GeoCNN_inst_0`. The provisional floorplan in `NeuralNetwork/floorplan.xdc` reserves the bottom-right clock region X1Y0 with reset after reconfiguration and snapping. X1Y1 remains available to static ICAP logic. Re-evaluate the size when the remaining RMs are synthesized; the partition is not yet a final validated multi-RM floorplan.
 
@@ -50,7 +50,7 @@ AXI base `0x40000000`, 16 KiB aperture, same 125 MHz clock for both BRAM ports. 
 | Offset | Value |
 |---|---|
 | 0 | Committed tuple count (uint32, modulo 2^32) |
-| 4 | Sticky fault (0 healthy, 1 unexpected filter output, 2 overlapping/duplicate output, 3 timeout, 4 BRAM writer input overrun, 6 sample FIFO overflow) |
+| 4 | Fault word, always 0 (kept so the PS layout is unchanged) |
 | 8 | Format magic 0x494D5531 |
 | 12 | Capacity 256 |
 | 64 + 40*(sequence % 256) | Compensated source index |
@@ -70,23 +70,23 @@ cc -std=c11 -Wall -Wextra -Werror -IVitisFiles/application -IVitisFiles/applicat
 /tmp/capture_reader_test
 ```
 
-`tb_capture_chain.vhd` tests asynchronous arrival ordering, decimation, wrap and explicit fault behavior (XSim). The PS application streams binary samples and predictions at 4 Mbaud, 8N1. It does not run inference or perform individual DFX reconfigurations. The complete firmware provisions the DFX tables at boot; the PC stores the recording.
+`tb_capture_chain.vhd` tests asynchronous arrival ordering, decimation, wrap and the header after reset (XSim). The PS application streams binary samples and predictions at 4 Mbaud, 8N1. It does not run inference or perform individual DFX reconfigurations. The complete firmware provisions the DFX tables at boot; the PC stores the recording.
 
 
 ## Inference contract
 
-`inference_scheduler.vhd` selects a fixed frame endpoint, alternates the network order, requests DFX, tracks deadline/faults and publishes all nine results. `network_runner.vhd` executes the three filters for one loaded network, with window readout and normalization. Both are separate RTL cells inside Inference.bd. The scheduler issues run_start and run_normalize. The runner returns run_done with nine class bits (three per filter, Raw/FIR/IIR) or run_fault for an invalid class. run_idle indicates that both runner and NN are idle, including before reconfiguration. run_abort stops the runner on scheduler fault.
+`inference_scheduler.vhd` selects a fixed frame endpoint, alternates the network order, requests DFX, flags late samples and publishes all nine results. `network_runner.vhd` executes the three filters for one loaded network, with window readout and normalization. Both are separate RTL cells inside Inference.bd. The scheduler issues run_start and run_normalize. The runner returns run_done with nine class bits (three per filter, Raw/FIR/IIR). The network is free running, so there is no start or idle handshake with it.
 
-The windows are three instances of `imu_window` (`Inference/window.vhd`, one per filter) inside the runner. They take the Raw, FIR and IIR parts of the 320-bit sample word that also goes to the BRAM writer (stride 1, 147 samples, 512-sample buffer). Every window is read once per network of the frame (`NETWORKS`: three, one in the GeoCNN-only test) and then slides on by one sample, so every network sees the same window. The scheduler holds the windows in reset until DFX is ready and starts them at the first commit after that: the first window ends 147 samples after it (about 3 s), later ones one sample after the window before, and `result_sequence` is the same commit-based index as before. A window that has no room for a sample would continue with a wrong window: `window_overflow` halts the scheduler (result fault 5), like a capture fault. The BRAM is no longer read by the PL: the PS has it for the UART stream, the result ring is written to it.
+The windows are three instances of `imu_window` (`Inference/window.vhd`, one per filter) inside the runner. They take the Raw, FIR and IIR parts of the 320-bit sample word that also goes to the BRAM writer (stride 1, 147 samples, 512-sample buffer). Every window is read once per network of the frame (`NETWORKS`: three, one in the GeoCNN-only test) and then slides on by one sample, so every network sees the same window. The scheduler holds the windows in reset until DFX is ready and starts them at the first commit after that: the first window ends 147 samples after it (about 3 s), later ones one sample after the window before, and `result_sequence` is the same commit-based index as before. The BRAM is no longer read by the PL: the PS has it for the UART stream, the result ring is written to it.
 
 
-One transaction = one chronological window of 147 samples, on a 96-bit ready/valid interface (GX GY GZ AX AY AZ, low to high). The static FSM issues a start only when the RM adapter is idle, sends exactly 147 accepted samples, then waits for one three-bit class (0–4). No model or filter identity enters the NN. Each active network always executes Raw, FIR, IIR in that order. Geometry receives Q6; Direct CNN and SNN receive Q12 from the existing normalizer. The initial RM is GeoCNN. Across frames the scheduler alternates Geo→Direct→SNN and SNN→Direct→Geo, requiring two configuration requests per frame. All nine results use the same snapshotted committed window end, and publish together in fixed model-major/filter-minor order. Deadline miss and fault flags are explicit. Acquisition retains priority on BRAM port B; the PS reads port A independently. The result transport and PL-controlled ICAPE2 infrastructure are implemented; the remaining RMs and hardware verification are pending.
+One transaction = one chronological window of 147 samples, on a 96-bit ready/valid interface (GX GY GZ AX AY AZ, low to high). The static FSM sends exactly 147 accepted samples, then waits for one three-bit class (0–4). No model or filter identity enters the NN. Each active network always executes Raw, FIR, IIR in that order. Geometry receives Q6; Direct CNN and SNN receive Q12 from the existing normalizer. The initial RM is GeoCNN. Across frames the scheduler alternates Geo→Direct→SNN and SNN→Direct→Geo, requiring two configuration requests per frame. All nine results use the same snapshotted committed window end, and publish together in fixed model-major/filter-minor order. The late flag is explicit; the fault flag is always 0. Acquisition retains priority on BRAM port B; the PS reads port A independently. The result transport and PL-controlled ICAPE2 infrastructure are implemented; the remaining RMs and hardware verification are pending.
 
-The XSim test `sim/tb_inference_scheduler.vhd` exercises the scheduler, network runner with its windows, writer, arbiter and normalizer with a RAM model and a simulated RM/DFX handshake, including samples before arming, window sliding, concurrent writes, PS reads, backpressure and a window overflow. It does not measure actual NN or DFX latency. `sim/tb_window.vhd` tests `imu_window` alone (stride, passes, full buffer, output stalls).
+The XSim test `sim/tb_inference_scheduler.vhd` exercises the scheduler, network runner with its windows, writer, arbiter and normalizer with a RAM model and a simulated RM/DFX handshake, including samples before arming, window sliding, concurrent writes, PS reads, and backpressure. It does not measure actual NN or DFX latency. `sim/tb_window.vhd` tests `imu_window` alone (stride, passes, full buffer, output stalls).
 
 ```bash
 export PATH=<Vivado>/bin:$PATH
-xvhdl -2008 VivadoFiles/Inference/window.vhd VivadoFiles/DataHandler/Normalization.vhd VivadoFiles/bramHandling/bram_writer.vhd VivadoFiles/bramHandling/bram_arbiter.vhd VivadoFiles/Inference/network_runner.vhd VivadoFiles/Inference/inference_scheduler.vhd VivadoFiles/DFX/dfx_control.vhd VivadoFiles/DFX/nn_isolation.vhd VivadoFiles/sim/tb_inference_scheduler.vhd VivadoFiles/sim/tb_window.vhd
+xvhdl -2008 VivadoFiles/Inference/window.vhd VivadoFiles/DataHandler/Normalization.vhd VivadoFiles/bramHandling/bram_writer.vhd VivadoFiles/bramHandling/bram_arbiter.vhd VivadoFiles/Inference/network_runner.vhd VivadoFiles/Inference/inference_scheduler.vhd VivadoFiles/DFX/dfx_control.vhd VivadoFiles/sim/tb_inference_scheduler.vhd VivadoFiles/sim/tb_window.vhd
 xelab -debug off tb_inference_scheduler -s inference && xsim inference -runall
 xelab -debug off tb_window -s window && xsim window -runall
 ```
@@ -100,7 +100,7 @@ Result region starts at byte 10304 (0x2840), immediately after the sample region
 - 10320 + 8*(result_ordinal % 256): window-end sample sequence.
 - Next word: nine three-bit classes, model-major and filter-minor. Bits 27..31: frame valid, sticky deadline miss, fault, busy, enabled/ready.
 
-Result count advances only after both words are written. The result ordinal is independent of the window-end sequence. Firmware checks both ring counters before/after each read and detects overwrites/resets. Fault code 4 means writer input overrun; code 5 in the result region means scheduler halted.
+Result count advances only after both words are written. The result ordinal is independent of the window-end sequence. Firmware checks both ring counters before/after each read and detects overwrites/resets. The fault words stay 0.
 
 UART packets: sync bytes D3 91, type (1 sample, 2 result, 3 reset, 4 fault), little-endian uint32 sequence, payload and CRC16/CCITT-FALSE (init FFFF). Sample packets are 49 bytes (source index + 18 signed Q6 channels in Raw/FIR/IIR and AX/AY/AZ/GX/GY/GZ order). All other packets are 13 bytes (one uint32 payload). Result payload is the packed status/class word; reset payload is next result ordinal; fault payload encodes the source and code.
 
@@ -122,7 +122,7 @@ overflow; the permanent sensor-internal FIFO acquisition is not implemented.
 
 The static DFX.bd uses AMD DFX Controller v1.0 and ICAP arbiter v1.0, as in Assignment 2. A single virtual socket has three hardware trigger entries: GeoCNN=0, Direct CNN=1, SNN=2. The IP reads the bitstream from DDR via HP0 and drives ICAPE2 X32 at PS FCLK0 (100 MHz). Control and data acquisition remain at 125 MHz. PS GP0 accesses the configuration registers at 0x40020000 and the one-bit arm register at 0x40030000; the sample/result BRAM map is unchanged.
 
-`dfx_control.vhd` isolates the partition before raising a trigger, observes the VSM decouple assertion, and waits for deasserted decouple and released module reset before returning cfg_done. Errors or a 10 ms configuration timeout halt the slot with isolation asserted. `nn_isolation.vhd` clamps both directions of the partition data/handshake signals. A capture reset after arming also halts the slot: reload the matching full bitstream before restarting firmware, since the current RM may no longer be GeoCNN.
+`dfx_control.vhd` isolates the partition before raising a trigger, observes the VSM decouple assertion, and waits for deasserted decouple and released module reset before returning cfg_done. While the partition is not coupled, `dfx_control.vhd` also holds `cfg_ready` low, which resets the network, and blocks the network's ready and result_valid from the runner. A capture reset does not reload a network: the scheduler's model register is not reset, it follows the RM that is loaded.
 
 The firmware embeds the matching partial binaries as little-endian configuration
 words in DDR. Startup selects ICAP, flushes caches, programs and reads back
@@ -130,7 +130,7 @@ the DFX tables, verifies the initial GeoCNN slot, and arms the static PL.
 Only GeoCNN is integrated today. The complete three-network firmware requires
 both additional real RMs.
 
-The updated existing XSim test includes the real control FSM and isolation with a simulated VSM, exercises two inference rounds/four simulated swaps, and checks sticky error propagation. Its second entity tb_dfx_control covers provisioning, timeout, invalid target, reset and completion. Standalone control implementation at 125 MHz: 29 LUTs, 26 registers, 0 DSPs, WNS +4.518 ns. This does not certify timing of the complete DFX IP, DDR path or partition boundary. The GeoCNN-only full implementation and matching partial generation have passed.
+The updated existing XSim test includes the real control FSM and isolation with a simulated VSM, exercises two inference rounds/four simulated swaps, and checks the isolation. Its second entity tb_dfx_control covers arming, trigger, decouple, reset, completion and the isolation of ready/result_valid. The simplified control, scheduler, runner and RM boundary are simulated and the block design builds and validates; the full implementation and the partial bitstreams have not been regenerated since that change.
 
 
 ## GeoCNN-only board bring-up

@@ -4,7 +4,7 @@ This Vitis HLS component targets the PYNQ-Z2 (`xc7z020clg400-1`) with an 8 ns cl
 
 ## Class output in GestureIntegration
 
-The free-running `SNNClassify` HLS IP in `SNN_NN` exposes a 3-bit `prediction` and a one-clock `prediction_ap_vld` pulse. It accepts a window whenever 147 samples are transferred on its ready/valid input stream. The class codes are 1 for idle, 2 for square, 3 for triangle, 4 for circle and 5 for stroke. Connect the prediction directly to `nn_interface.hls_class`. The SNN instance sets `ONE_BASED_CLASS` to true to return 0–4 to the existing DFX runner. GeoCNN uses the default zero-based pass-through.
+The free-running `SNNClassify` HLS IP in `SNN_NN` exposes a 3-bit `prediction` and a one-clock `prediction_ap_vld` pulse. It accepts a window whenever 147 samples are transferred on its ready/valid input stream. The class codes are 1 for idle, 2 for square, 3 for triangle, 4 for circle and 5 for stroke. The runner expects 0–4 on the RM's `nn_class` port, so the SNN RM has to subtract 1 from the prediction (invalid codes map to 7). GeoCNN and DirectCNN already emit zero-based classes and connect straight through.
 
 To synthesize and package this interface, use the same component configuration with the HLS top overridden. Add the exported IP directory to the Vivado IP repository.
 

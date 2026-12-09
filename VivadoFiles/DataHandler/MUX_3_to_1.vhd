@@ -44,23 +44,8 @@ end MUX_3_to_1;
 
 architecture Behavioral of MUX_3_to_1 is
 begin
+    -- Combinational selection of the stream and its ready flag: SW0 on FIR, SW1 on IIR, else Raw.
+    data_out       <= data_in2 when sel = "01" else data_in3 when sel = "10" else data_in1;
+    data_ready_out <= data_ready2 when sel = "01" else data_ready3 when sel = "10" else data_ready1;
     filtered_ready <= data_ready2 when sel = "01" else data_ready3 when sel = "10" else '0';
-    -- Combinational selection of the stream and its ready flag.
-    process (sel, data_in1, data_ready1, data_in2, data_ready2,
-             data_in3, data_ready3)
-    begin
-        case sel is
-            when "01" =>  -- SW0 on: FIR
-                data_out       <= data_in2;
-                data_ready_out <= data_ready2;
-
-            when "10" =>  -- SW1 on: IIR
-                data_out       <= data_in3;
-                data_ready_out <= data_ready3;
-
-            when others =>  -- Both switches off or both on: raw
-                data_out       <= data_in1;
-                data_ready_out <= data_ready1;
-        end case;
-    end process;
 end Behavioral;

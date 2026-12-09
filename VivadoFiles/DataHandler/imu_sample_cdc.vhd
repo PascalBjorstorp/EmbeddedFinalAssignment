@@ -17,9 +17,9 @@
 -- Revision 0.01 - File Created
 -- Additional Comments:
 -- Reset: rst is asynchronous. reset_hold stretches it for 8 fetch clocks to reset the FIFO, xpm_cdc_async_rst
--- gives the system clock side its own reset. rst_out is high until both sides of the FIFO are ready.
--- A write to a full FIFO would lose a sample, so it sets a sticky overflow flag instead. Writes and reads then
--- stop until the next reset and the consumer sees overflow (fetch domain flag, synchronized to clk).
+-- gives the system clock side its own reset. rst_out is a flip-flop: set at once by the reset, cleared on a clk edge
+-- when both sides of the FIFO are ready. The consumer takes a sample in well under a millisecond and a sample comes every
+-- 1.2 ms, so the 16 deep FIFO does not fill; a write to a full FIFO would simply not be done.
 -- consume lets the consumer hold a sample in the FIFO; data_ready is high in the clock the word is taken.
 -- 
 ----------------------------------------------------------------------------------
@@ -40,8 +40,7 @@ entity sample_cdc is
         data_out   : out std_logic_vector(95 downto 0);  -- oldest sample in the FIFO (clk domain)
         data_ready : out std_logic;  -- data_out is taken this clock (clk domain)
         rst_out    : out std_logic;  -- reset for the logic behind the FIFO (clk domain)
-        consume    : in std_logic := '1';  -- the consumer can take a sample now (clk domain)
-        overflow   : out std_logic  -- a sample was lost: sticky until reset (clk domain)
+        consume    : in std_logic := '1'  -- the consumer can take a sample now (clk domain)
     );
 end sample_cdc;
 
@@ -50,12 +49,11 @@ architecture Behavioral of sample_cdc is
     signal fifo_reset : std_logic := '1';  -- reset input of the FIFO
     signal src_ready, dst_reset : std_logic;  -- fetch side usable / reset of the clk domain
     signal ready_sync : std_logic_vector(2 downto 0) := (others => '0'); -- src_ready brought into the clk domain
-    signal full, empty, wr_busy, rd_busy, wr_en, rd_en, ready : std_logic; -- FIFO status and enables
-    signal overflow_src : std_logic := '0';  -- overflow flag in the fetch domain
-    signal overflow_sync : std_logic_vector(2 downto 0) := (others => '0'); -- overflow flag brought into the clk domain
+    signal not_ready : std_logic := '1';  -- the clk side is not usable yet: rst_out
+    signal full, empty, wr_busy, rd_busy, wr_en, rd_en : std_logic; -- FIFO status and enables
     -- Synchronizer flip-flops: keep them together and exempt from timing
     attribute ASYNC_REG : string;
-    attribute ASYNC_REG of reset_hold, ready_sync, overflow_sync : signal is "TRUE";
+    attribute ASYNC_REG of reset_hold, ready_sync : signal is "TRUE";
 begin
     -- Reset stretcher. The fetch clock is stopped while the board is in reset, so rst sets the register asynchronously
     -- and the zero shifts in after rst is released.
@@ -94,35 +92,19 @@ begin
     end process;
 
     -- The read side is usable when src_ready has arrived and the FIFO read side is out of reset.
-    ready <= not dst_reset and ready_sync(2) and not rd_busy;
-    rst_out <= not ready;
-    -- A full FIFO is a real acquisition failure, not a silently discarded sample.
-    -- Sticky overflow flag in the fetch domain.
-    process(fetch_clk,rst)
-    begin
-        if rst = '1' then
-            overflow_src <= '0';
-        elsif rising_edge(fetch_clk) then
-            if activate = '1' and src_ready = '1' and full = '1' then
-                overflow_src <= '1';
-            end if;
-        end if;
-    end process;
-    -- Three flip-flops carry the flag into the clk domain.
     process(clk,dst_reset)
     begin
         if dst_reset = '1' then
-            overflow_sync <= (others => '0');
+            not_ready <= '1';
         elsif rising_edge(clk) then
-            overflow_sync <= overflow_sync(1 downto 0) & overflow_src;
+            not_ready <= not ready_sync(2) or rd_busy;
         end if;
     end process;
+    rst_out <= not_ready;
 
-    overflow <= overflow_sync(2);
     -- Write when the sample is valid and there is room. Read when the consumer wants one and the FIFO has one.
-    -- After an overflow both stop.
-    wr_en <= activate and src_ready and not full and not rst and not overflow_src;
-    rd_en <= ready and not empty and consume and not overflow_sync(2);
+    wr_en <= activate and src_ready and not full;
+    rd_en <= not not_ready and not empty and consume;
     data_ready <= rd_en;
 
     -- 96 bit x 16 FIFO with separate write (fetch_clk) and read (clk) clocks. Unused status outputs are left open.

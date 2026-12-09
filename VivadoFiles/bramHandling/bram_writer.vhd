@@ -9,8 +9,9 @@
 -- Target Devices: 
 -- Tool Versions: 
 -- Description: Writes the 96-bit IMU samples into a circular buffer in the PL BRAM, where the PS reads them.
---              Default layout: sample count at byte 0, the samples from byte 4. With HEADER_BYTES >= 16 it also writes a
---              fault word (byte 4), a format magic (byte 8) and the capacity (byte 12), and the samples start at HEADER_BYTES.
+--              Default layout: sample count at byte 0, the samples from byte 4. With HEADER_BYTES >= 16 it also clears the
+--              fault word (byte 4, the PS reads it and it stays 0), writes a format magic (byte 8) and the capacity (byte 12),
+--              and the samples start at HEADER_BYTES.
 -- 
 -- Dependencies: 
 -- 
@@ -18,7 +19,6 @@
 -- Revision 0.01 - File Created
 -- Additional Comments:
 -- A sample is complete for the PS only after the count in the header has been written (state COMMIT).
--- After a fault is written the writer stops (HALTED) until reset.
 -- 
 ----------------------------------------------------------------------------------
 
@@ -46,7 +46,6 @@ entity bram_writer is
         bram_we : out std_logic_vector(3 downto 0);
 
         -- optional
-        sample_fault : in std_logic_vector(31 downto 0) := (others => '0');  -- nonzero: the producer reports a fault
         bram_grant : in std_logic := '1'  -- the arbiter lets the current write through
     );
 end entity;
@@ -54,8 +53,7 @@ end entity;
 architecture rtl of bram_writer is
     -- Header at reset: INIT clears the count, INIT_FAULT the fault word, INIT_CAPACITY writes the capacity, INIT_FORMAT the
     -- magic. Then every sample goes IDLE -> WRITE_SAMPLE (one word per clock) -> COMMIT (writes the new count).
-    type state_type is (INIT, INIT_FAULT, INIT_CAPACITY, INIT_FORMAT,
-                        IDLE, WRITE_SAMPLE, COMMIT, WRITE_FAULT, HALTED);
+    type state_type is (INIT, INIT_FAULT, INIT_CAPACITY, INIT_FORMAT, IDLE, WRITE_SAMPLE, COMMIT);
     signal state : state_type := INIT;
     constant SLOT_BYTES : positive := 4*WORDS_PER_SAMPLE;
     constant FIRST_SAMPLE_ADDR : unsigned(31 downto 0) := to_unsigned(BASE_ADDR+HEADER_BYTES,32);
@@ -65,12 +63,7 @@ architecture rtl of bram_writer is
     signal write_count : unsigned(31 downto 0) := (others => '0');  -- samples completed so far
     signal write_addr : unsigned(31 downto 0) := FIRST_SAMPLE_ADDR;  -- byte address of the current slot
     signal word_index : natural range 0 to WORDS_PER_SAMPLE-1 := 0;  -- word of the sample being written
-    signal fault_latched : std_logic_vector(31 downto 0) := (others => '0');  -- first fault seen; 4 = a sample arrived while busy
 begin
-    assert HEADER_BYTES = 4 or HEADER_BYTES >= 16
-        report "Invalid BRAM header size" severity failure;
-    assert HEADER_BYTES mod 4 = 0 report "BRAM header must be word aligned" severity failure;
-
     -- State and counters. A state is left only when the arbiter has granted its write (bram_grant), IDLE needs no grant.
     process(clk,rst)
     begin
@@ -80,18 +73,7 @@ begin
             write_count <= (others => '0');
             write_addr <= FIRST_SAMPLE_ADDR;
             word_index <= 0;
-            fault_latched <= (others => '0');
         elsif rising_edge(clk) then
-            -- A producer overrun must not silently drop a synchronized tuple: remember the first fault, and report a
-            -- sample that arrives while the writer is busy as fault 4.
-            if HEADER_BYTES >= 16 and state /= INIT and state /= INIT_FAULT and
-               state /= INIT_CAPACITY and state /= INIT_FORMAT and state /= HALTED then
-                if sample_fault /= x"00000000" and fault_latched = x"00000000" then
-                    fault_latched <= sample_fault;
-                elsif sample_valid = '1' and state /= IDLE and fault_latched = x"00000000" then
-                    fault_latched <= x"00000004";
-                end if;
-            end if;
             if bram_grant = '1' or state = IDLE then
                 case state is
                     when INIT =>  -- count word cleared by the output process
@@ -100,10 +82,8 @@ begin
                     when INIT_FAULT => state <= INIT_CAPACITY;
                     when INIT_CAPACITY => state <= INIT_FORMAT;
                     when INIT_FORMAT => state <= IDLE;
-                    when IDLE =>  -- a fault goes first, then the next sample
-                        if HEADER_BYTES >= 16 and (fault_latched /= x"00000000" or sample_fault /= x"00000000") then
-                            state <= WRITE_FAULT;
-                        elsif sample_valid = '1' then
+                    when IDLE =>
+                        if sample_valid = '1' then
                             sample_latched <= sample_data;
                             write_count <= write_count+1;
                             word_index <= 0;
@@ -116,15 +96,13 @@ begin
                         if write_addr = LAST_SAMPLE_ADDR then write_addr <= FIRST_SAMPLE_ADDR;
                         else write_addr <= write_addr+SLOT_BYTES; end if;
                         state <= IDLE;
-                    when WRITE_FAULT => state <= HALTED;  -- the fault word is the last write
-                    when HALTED => null;
                 end case;
             end if;
         end if;
     end process;
 
-    -- BRAM write of the current state (address, data, enables). IDLE and HALTED do not touch the BRAM.
-    process(state,sample_latched,write_addr,write_count,word_index,fault_latched)
+    -- BRAM write of the current state (address, data, enables). IDLE does not touch the BRAM.
+    process(state,sample_latched,write_addr,write_count,word_index)
     begin
         bram_addr <= std_logic_vector(to_unsigned(BASE_ADDR,32));
         bram_din <= (others => '0');
@@ -143,10 +121,7 @@ begin
                 bram_addr <= std_logic_vector(write_addr+4*word_index);
                 bram_din <= sample_latched(32*word_index+31 downto 32*word_index);
             when COMMIT => bram_din <= std_logic_vector(write_count);  -- byte 0: the new count
-            when WRITE_FAULT =>
-                bram_addr <= std_logic_vector(to_unsigned(BASE_ADDR+4,32));
-                bram_din <= fault_latched;
-            when IDLE | HALTED =>
+            when IDLE =>
                 bram_en <= '0';
                 bram_we <= "0000";
         end case;

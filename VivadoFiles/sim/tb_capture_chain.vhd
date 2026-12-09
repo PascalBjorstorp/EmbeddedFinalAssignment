@@ -19,8 +19,7 @@
 -- Checks: the join of Raw, FIR and IIR in either order, nothing published before all three have come,
 -- the 16x decimation, the count committed after the payload, the ring wrap (256 samples) and the header
 -- after reset (count 0, fault 0, magic 0x494D5531, capacity 256).
--- Faults: 1 output without a sample, 2 a second input or a double output, 3 a core that never answers,
--- 4 a writer overrun, 6 the sample FIFO overflowed. A calibration sample is acknowledged by comp_done alone.
+-- A calibration sample is acknowledged by comp_done alone.
 -- VHDL-2008 (std.env.finish). The test ends with a PASS report.
 -- 
 ----------------------------------------------------------------------------------
@@ -35,14 +34,12 @@ architecture test of tb_capture_chain is
     -- Clock, reset and the stimulus signals (outputs of the cores, handshake of the sample FIFO)
     signal clk : std_logic := '0';
     signal rst : std_logic := '1';
-    signal raw_valid, fir_valid, iir_valid, accepted, comp_done, overflow : std_logic := '0';
+    signal raw_valid, fir_valid, iir_valid, accepted, comp_done : std_logic := '0';
     signal ready : std_logic;  -- input_ready of filter_sync
     signal raw_data, fir_data, iir_data : std_logic_vector(95 downto 0) := (others => '0');
     -- Joined word of filter_sync and the decimated word for the writer (index, Raw, FIR, IIR)
     signal joined, decimated : std_logic_vector(319 downto 0);
     signal joined_valid, decimated_valid : std_logic;
-    signal force_valid : std_logic := '0';  -- extra write request, to provoke a writer overrun
-    signal fault : std_logic_vector(31 downto 0);
     -- Write port of the writer and the BRAM model (16 header words, 256 samples of 10 words)
     signal addr, data : std_logic_vector(31 downto 0);
     signal en : std_logic;
@@ -57,14 +54,13 @@ architecture test of tb_capture_chain is
 begin
     -- 125 MHz clock
     clk <= not clk after 4 ns;
-    -- Device under test: join, decimate, write. The FIFO timeout is short to keep the simulation fast.
+    -- Device under test: join, decimate, write.
     sync : entity work.filter_sync
-        generic map(FILTER_TIMEOUT => 32)
-        port map(clk,rst,raw_data,fir_data,iir_data,raw_valid,fir_valid,iir_valid,joined,joined_valid,fault,accepted,comp_done,overflow,ready);
+        port map(clk,rst,raw_data,fir_data,iir_data,raw_valid,fir_valid,iir_valid,joined,joined_valid,accepted,comp_done,ready);
     dec : entity work.decimator generic map(FACTOR => 16, DATA_WIDTH => 320)
         port map(clk,rst,joined,joined_valid,decimated,decimated_valid);
     writer : entity work.bram_writer generic map(BUFFER_SAMPLES => 256, WORDS_PER_SAMPLE => 10, HEADER_BYTES => 64)
-        port map(clk,rst,decimated,decimated_valid or force_valid,addr,data,en,we,fault);
+        port map(clk,rst,decimated,decimated_valid,addr,data,en,we);
     -- BRAM model: every write of the writer must be a whole aligned word
     process(clk)
     begin
@@ -82,7 +78,7 @@ begin
         begin for i in 1 to n loop tick; end loop; end;
         procedure reset_dut is
         begin
-            rst <= '1'; raw_valid <= '0'; fir_valid <= '0'; iir_valid <= '0'; accepted <= '0'; comp_done <= '0'; overflow <= '0';
+            rst <= '1'; raw_valid <= '0'; fir_valid <= '0'; iir_valid <= '0'; accepted <= '0'; comp_done <= '0';
             idle(3); rst <= '0'; idle(6);
             assert ram(0)=u(0) and ram(1)=u(0) and ram(2)=x"494D5531" and ram(3)=u(256) severity failure;
         end;
@@ -126,44 +122,20 @@ begin
         end loop;
         -- Every 16th sample, starting with the first, was kept
         assert expected_count=258 severity failure;
-        -- A second input before both outputs is an explicit fault, not a wrong pairing.
-        source(16*257+6); source(16*257+7); idle(5);
-        assert ram(1)=u(2) and ram(0)=u(258) severity failure;
-        idle(5); assert en='0' severity failure;
         reset_dut;
-        -- A sample that gets no FIR and IIR: timeout (fault 3)
-        source(0); idle(39);
-        assert ram(1)=u(3) and ram(0)=u(0) severity failure;
-        reset_dut;
-        -- An output without a sample outstanding (fault 1)
-        fir(0); idle(5);
-        assert ram(1)=u(1) and ram(0)=u(0) severity failure;
-        reset_dut;
-        -- A second FIR output for one sample (fault 2)
-        source(0); fir(0); fir(0); idle(5);
-        assert ram(1)=u(2) and ram(0)=u(0) severity failure;
-        reset_dut;
-        -- FIR and IIR in the same clock still join, without a fault
+        -- FIR and IIR in the same clock still join
         source(0); fir_data <= sample(1000); iir_data <= sample(2000);
         fir_valid <= '1'; iir_valid <= '1'; tick; fir_valid <= '0'; iir_valid <= '0';
         idle(17);
         assert ram(0)=u(1) and ram(1)=u(0) and ram(16)=u(0) severity failure;
-        -- An impossible extra write request must be reported, not silently dropped.
-        reset_dut;
-        source(0); fir(0); iir(0); idle(3);
-        force_valid <= '1'; tick; force_valid <= '0';
-        idle(18);
-        assert ram(0)=u(1) and ram(1)=u(4) report "Writer overrun not detected" severity failure;
         -- Calibration acknowledgement releases the FIFO without a filtered result.
         reset_dut;
         assert ready='1' severity failure;
         accepted <= '1'; tick; accepted <= '0';
         assert ready='0' severity failure;
         comp_done <= '1'; tick; comp_done <= '0';
-        assert ready='1' and joined_valid='0' and fault=u(0) severity failure;
-        overflow <= '1'; tick; idle(5);
-        assert ready='0' and ram(1)=u(6) severity failure;
-        report "PASS: join, shared 16x decimation, commit ordering, wrap, reset and fault detection";
+        assert ready='1' and joined_valid='0' severity failure;
+        report "PASS: join, shared 16x decimation, commit ordering, wrap and reset";
         finish;
     end process;
 end architecture;

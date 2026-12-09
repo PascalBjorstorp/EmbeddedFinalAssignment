@@ -35,7 +35,6 @@ entity bram_arbiter is
         -- what the writer has just written
         commit_valid : out std_logic;  -- the writer wrote the sample count (byte 0): one more sample is complete
         commit_count : out std_logic_vector(31 downto 0);  -- that count
-        capture_fault : out std_logic;  -- the writer wrote a nonzero fault word (byte 4)
 
         -- the BRAM port
         bram_addr, bram_din : out std_logic_vector(31 downto 0);
@@ -59,8 +58,7 @@ begin
     bram_din <= writer_data when writer_en='1' else result_data;
     bram_en <= writer_en or result_en;
     bram_we <= writer_we when writer_en='1' else result_we;
-    -- The writer's header words: byte 0 holds the sample count, byte 4 the fault word.
+    -- The writer's header word: byte 0 holds the sample count.
     commit_valid <= '1' when writer_en='1' and writer_we="1111" and writer_addr=x"00000000" else '0';
     commit_count <= writer_data;
-    capture_fault <= '1' when writer_en='1' and writer_we="1111" and writer_addr=x"00000004" and writer_data/=x"00000000" else '0';
 end architecture;

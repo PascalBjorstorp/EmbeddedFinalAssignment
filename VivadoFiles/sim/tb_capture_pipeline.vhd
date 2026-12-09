@@ -67,13 +67,11 @@ architecture test of tb_capture_pipeline is
     signal rst : std_logic := '1';
     -- Samples at every stage: input, after the FIFO, compensated, FIR, IIR
     signal adc,cdc_data,raw_data,fir_data,iir_data : std_logic_vector(95 downto 0) := (others => '0');
-    signal cdc_valid,reset_out,raw_valid,fir_valid,iir_valid,comp_done,ready,overflow : std_logic;
-    signal hold_fifo, inject_overflow : std_logic := '0';
+    signal cdc_valid,reset_out,raw_valid,fir_valid,iir_valid,comp_done,ready : std_logic;
     signal accepted_count, done_count, raw_count : natural := 0;
     -- Joined word of filter_sync, decimated word for the writer
     signal joined, decimated : std_logic_vector(319 downto 0);
     signal joined_valid, decimated_valid : std_logic;
-    signal fault : std_logic_vector(31 downto 0);
     -- BRAM: write port of the writer, read port of the test
     signal addr,din,read_addr,read_data : std_logic_vector(31 downto 0) := (others => '0');
     signal en,read_en : std_logic := '0';
@@ -86,7 +84,7 @@ begin
     clk <= not clk after 4 ns;
     fetch_clk <= not fetch_clk after 96 ns when rst = '0' else '0';
     -- The capture chain: FIFO to the system clock, compensation, FIR and IIR, join, decimate, write.
-    cdc : entity work.sample_cdc port map(fetch_clk,clk,rst,adc,activate,cdc_data,cdc_valid,reset_out,ready and not hold_fifo,overflow);
+    cdc : entity work.sample_cdc port map(fetch_clk,clk,rst,adc,activate,cdc_data,cdc_valid,reset_out,ready);
     comp : imu_compensate port map(
         ap_clk=>clk,ap_rst=>reset_out,ap_start=>'1',ap_done=>comp_done,ap_idle=>open,ap_ready=>open,
         data_in_ap_vld=>cdc_valid,data_in=>cdc_data,data_out_ap_vld=>raw_valid,data_out=>raw_data,
@@ -94,11 +92,11 @@ begin
     fir : DataHandler_parallel_inst_0_FIR_0 port map(raw_data,raw_valid,fir_data,fir_valid,clk,reset_out);
     iir : DataHandler_parallel_inst_0_IIR_0 port map(raw_data,raw_valid,iir_data,iir_valid,clk,reset_out);
     sync : entity work.filter_sync
-        port map(clk,reset_out,raw_data,fir_data,iir_data,raw_valid,fir_valid,iir_valid,joined,joined_valid,fault,cdc_valid,comp_done,overflow,ready);
+        port map(clk,reset_out,raw_data,fir_data,iir_data,raw_valid,fir_valid,iir_valid,joined,joined_valid,cdc_valid,comp_done,ready);
     dec : entity work.decimator generic map(FACTOR => 16, DATA_WIDTH => 320)
         port map(clk,reset_out,joined,joined_valid,decimated,decimated_valid);
     writer : entity work.bram_writer generic map(BUFFER_SAMPLES => 256, WORDS_PER_SAMPLE => 10, HEADER_BYTES => 64)
-        port map(clk,reset_out,decimated,decimated_valid,addr,din,en,we,fault);
+        port map(clk,reset_out,decimated,decimated_valid,addr,din,en,we);
     -- The BRAM: port A is read by the test, port B is written by the writer
     memory : bramHandling_gesture_inst_0_ring_mem_0 port map(clk,'0',read_en,"0000",read_addr,x"00000000",read_data,
                             clk,'0',en,we,addr,din,open,open,open);
@@ -126,8 +124,6 @@ begin
             else wait for 400 us; end if;
             n:=n+1;
         end loop;
-        wait until inject_overflow='1';
-        for k in 1 to 32 loop send_sample(x); wait for 192 ns; end loop;
         wait;
     end process;
     process(clk)
@@ -192,14 +188,10 @@ begin
             filtered:=filtered+valid; n:=n+1;
         end loop;
         wait for 1 ms;
-        assert accepted_count=n and done_count=n and raw_count=filtered and fault=u(0)
-            report "Sample count or fault mismatch" severity failure;
-        hold_fifo<='1'; inject_overflow<='1';
-        wait for 50 us;
-        assert overflow='1' and fault=u(6) and ready='0' severity failure;
-        check_word(4,u(6));
+        assert accepted_count=n and done_count=n and raw_count=filtered
+            report "Sample count mismatch" severity failure;
         report "PASS: real input " & integer'image(n) & ", complete filtered samples " &
-               integer'image(filtered) & ", BRAM tuples " & integer'image(count) & ", burst handling and overflow fault verified";
+               integer'image(filtered) & ", BRAM tuples " & integer'image(count) & ", burst handling verified";
         finish;
     end process;
 end architecture;

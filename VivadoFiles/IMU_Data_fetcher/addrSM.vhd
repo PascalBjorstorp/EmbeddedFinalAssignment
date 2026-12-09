@@ -135,8 +135,6 @@ BEGIN
                END IF;
             WHEN s4 =>
                address_index <= 13;
-            WHEN OTHERS =>
-               NULL;
          END CASE;
       END IF;
 
@@ -182,40 +180,13 @@ BEGIN
       ------------------------------------------------------------------
       WHEN s4 =>
          next_state <= s0;
-      ------------------------------------------------------------------
-      WHEN OTHERS =>
-         next_state <= s0;
       END CASE;
 
    END PROCESS nextstate;
 
-   ----------------------------------------------------------------------------
-   output : PROCESS (current_state, accel, gyro)   -- the sample is published in s4
-   ----------------------------------------------------------------------------
-   BEGIN
-      -- Default Assignment
-      dataReady <= '0';
-      dataOUT <= (others => '0');
-      -- Default Assignment To Internals
-
-      -- Combined Actions
-      CASE current_state IS
-      WHEN s0 =>
-         NULL;
-      WHEN s1 =>
-         NULL;
-      WHEN s2 =>
-         NULL;
-      WHEN s3 =>
-         NULL;
-      WHEN s4 =>
-         dataReady <= '1';
-         dataOUT <= (accel & gyro);
-      WHEN OTHERS =>
-         NULL;
-      END CASE;
-
-   END PROCESS output;
+   -- The sample is published in s4.
+   dataReady <= '1' when current_state = s4 else '0';
+   dataOUT <= (accel & gyro) when current_state = s4 else (others => '0');
 
    address <= rom(address_index);   -- register address for the SPI controller
 

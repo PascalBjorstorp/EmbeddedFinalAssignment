@@ -10,7 +10,6 @@ create_bd_port -dir I -from 95 -to 0 data_in
 create_bd_port -dir I activate
 create_bd_port -dir O -from 319 -to 0 sample_data
 create_bd_port -dir O sample_valid
-create_bd_port -dir O -from 31 -to 0 sample_fault
 create_bd_port -dir O -type rst sample_reset
 set_property CONFIG.POLARITY ACTIVE_HIGH [get_bd_ports sample_reset]
 
@@ -34,7 +33,6 @@ connect_bd_net [get_bd_pins SampleCDC/data_out] [get_bd_pins Compensation/data_i
 connect_bd_net [get_bd_pins SampleCDC/data_ready] [get_bd_pins Compensation/data_in_ap_vld] [get_bd_pins FilterSync/sample_accepted]
 connect_bd_net [get_bd_pins Compensation/ap_done] [get_bd_pins FilterSync/comp_done]
 connect_bd_net [get_bd_pins FilterSync/input_ready] [get_bd_pins SampleCDC/consume]
-connect_bd_net [get_bd_pins SampleCDC/overflow] [get_bd_pins FilterSync/fifo_overflow]
 connect_bd_net [get_bd_pins Compensation/data_out] [get_bd_pins FIR/data_in] [get_bd_pins IIR/data_in] [get_bd_pins FilterSync/raw_data]
 connect_bd_net [get_bd_pins Compensation/data_out_ap_vld] [get_bd_pins FIR/activate] [get_bd_pins IIR/activate] [get_bd_pins FilterSync/raw_valid]
 foreach {filter port} {FIR fir IIR iir} {
@@ -44,7 +42,6 @@ foreach {filter port} {FIR fir IIR iir} {
 connect_bd_net [get_bd_pins FilterSync/data_out] [get_bd_pins Decimation/data_in]
 connect_bd_net [get_bd_pins FilterSync/data_ready] [get_bd_pins Decimation/activate]
 
-connect_bd_net [get_bd_pins FilterSync/fault] [get_bd_ports sample_fault]
 connect_bd_net [get_bd_pins Decimation/data_out] [get_bd_ports sample_data]
 connect_bd_net [get_bd_pins Decimation/data_ready] [get_bd_ports sample_valid]
 regenerate_bd_layout

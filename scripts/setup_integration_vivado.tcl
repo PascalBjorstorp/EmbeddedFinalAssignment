@@ -24,12 +24,12 @@ foreach core {imu_compensate FIR_lowpass IIR_lowpass geometry_features geometry_
     if {![llength [get_ipdefs -all xilinx.com:hls:$core:1.0]]} {error "Missing HLS IP: $core"}
 }
 foreach f {IMU_Data_fetcher/CTRL.vhd IMU_Data_fetcher/addrSM.vhd IMU_Data_fetcher/clock_div.vhd DataHandler/imu_sample_cdc.vhd} {add_files -norecurse [file join $src $f]}
-foreach f {DataHandler/filter_sync.vhd DataHandler/Decimation.vhd bramHandling/bram_writer.vhd bramHandling/bram_arbiter.vhd DataHandler/Normalization.vhd Inference/window.vhd Inference/inference_scheduler.vhd Inference/network_runner.vhd NeuralNetwork/nn_interface.vhd DFX/dfx_control.vhd DFX/nn_isolation.vhd} {add_files -norecurse [file join $src $f]}
-# The two unused mode switches have no function in the parallel acquisition design.
+foreach f {DataHandler/filter_sync.vhd DataHandler/Decimation.vhd bramHandling/bram_writer.vhd bramHandling/bram_arbiter.vhd DataHandler/Normalization.vhd Inference/window.vhd Inference/inference_scheduler.vhd Inference/network_runner.vhd DFX/dfx_control.vhd} {add_files -norecurse [file join $src $f]}
+# The two unused mode switches and the LEDs (the last SPI byte) have no function in the parallel acquisition design.
 set fd [open [file join $src "PYNQ-Z2 v1.0.xdc"] r]
 set constraints [read $fd]
 close $fd
-regsub -all -line {^set_property[^\n]*get_ports[^\n]*sel\[[01]\][^\n]*$} $constraints {} constraints
+regsub -all -line {^set_property[^\n]*get_ports[^\n]*(sel\[[01]\]|led\[[0-7]\])[^\n]*$} $constraints {} constraints
 set xdc [file join $out integration.xdc]
 set fd [open $xdc w]; puts $fd $constraints; close $fd
 add_files -fileset constrs_1 -norecurse $xdc
