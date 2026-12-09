@@ -13,11 +13,9 @@ set io {
     result_bits O 32 result_sequence O 32 result_publish O 1
 }
 create_bd_cell -type module -reference inference_scheduler Scheduler
-# Only GeoCNN is integrated; exercise real DFX reloads. Every window is then read by one network per frame, else by three.
-set geo_test true
-set_property CONFIG.GEO_TEST $geo_test [get_bd_cells Scheduler]
+set_property CONFIG.GEO_TEST false [get_bd_cells Scheduler]
 create_bd_cell -type module -reference network_runner Runner
-set_property CONFIG.NETWORKS [expr {$geo_test ? 1 : 3}] [get_bd_cells Runner]
+set_property CONFIG.NETWORKS 3 [get_bd_cells Runner]
 set runner_ports {sample_data sample_valid nn_data nn_valid nn_ready nn_result_valid nn_class}
 foreach {name dir width} $io {
     if {$width == 1} {create_bd_port -dir $dir $name} else {create_bd_port -dir $dir -from [expr {$width-1}] -to 0 $name}

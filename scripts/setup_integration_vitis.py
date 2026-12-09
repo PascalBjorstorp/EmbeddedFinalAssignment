@@ -7,7 +7,7 @@ import json
 import vitis
 
 here = Path(__file__).resolve().parent
-out = Path(os.environ.get("INTEGRATION_BUILD_DIR", here.parent/"Vivado/GestureIntegration")).resolve()
+out = Path(os.environ.get("INTEGRATION_BUILD_DIR", here.parent/"Vivado/GestureIntegration_v2")).resolve()
 workspace = Path(os.environ.get("INTEGRATION_VITIS_DIR", here.parent/"VitisFiles/GestureIntegration")).resolve()
 xsa = out/"GestureIntegration.xsa"
 domain = "standalone_ps7_cortexa9_0"

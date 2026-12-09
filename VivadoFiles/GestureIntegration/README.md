@@ -1,15 +1,16 @@
 # Gesture integration
 
-Separate project under `Vivado/GestureIntegration/`. The original acquisition project is under `Vivado/IMU_data_transmitter/`. Both reference `Vivado/ip/` and the shared RTL in `VivadoFiles/`.
+The gesture project lives under `Vivado/GestureIntegration_v2/` and uses `Vivado/HLS_v2/ip/` by default. The original acquisition project remains under `Vivado/IMU_data_transmitter/`. Both use the shared RTL in `VivadoFiles/`.
 
 ## Build
 
-Linux: `./setup.sh gesture all` exports the five HLS cores and builds the
-matching hardware and firmware. Vivado/Vitis 2025.2 is the verified toolchain.
-Open `Vivado/GestureIntegration/VivadoIntegration.xpr` and
+On Linux, `./setup.sh gesture all` packages seven HLS cores and builds the three
+DFX hardware configurations and matching firmware. The current v2 hardware was
+built with Vivado/Vitis 2026.1.
+Open `Vivado/GestureIntegration_v2/VivadoIntegration.xpr` and
 `VitisFiles/GestureIntegration/` in their respective tools.
 
-With the HLS IP exported in `Vivado/ip/`, the direct commands are:
+With the HLS IP exported in `Vivado/HLS_v2/ip/`, the direct commands are:
 
 ```bash
 vivado -mode batch -source scripts/setup_integration_vivado.tcl -tclargs 0
@@ -17,11 +18,12 @@ vivado -mode batch -source scripts/build_integration_hardware.tcl
 vitis -s scripts/setup_integration_vitis.py
 ```
 
-Use a fresh `INTEGRATION_BUILD_DIR` and `INTEGRATION_VITIS_DIR` for an
-independent build. `INTEGRATION_IP_DIR` selects an exported HLS repository.
-The firmware script derives the required partials from the generated
-scheduler and uses the same hardware output directory. It does not program
-the board. Never mix partials from different implementations.
+Use fresh `INTEGRATION_BUILD_DIR` and `INTEGRATION_VITIS_DIR` paths for an
+independent build. `GESTURE_HLS_DIR` selects the HLS output directory when using
+`setup.sh`. `INTEGRATION_IP_DIR` selects an exported IP repository when running the
+Vivado Tcl directly. Hardware export writes `GestureIntegration.xsa`,
+`geo.bin`, `direct.bin`, and `snn.bin` to the same hardware directory, and
+the Vitis script embeds those three binaries in GestureCapture.
 
 ## Block designs
 
@@ -37,9 +39,13 @@ The top-level GestureIntegration BD connects six static containers and one recon
 
 Constants and reset OR use inline HDL. The scheduler is connected to the commit events of the circular buffer and the real GeoCNN RM; the network runner takes the same samples as the BRAM writer into its windows. The scheduler remains disarmed until the PS provisions the available real partial bitstreams. No fabricated classifications or reconfiguration acknowledgements are generated.
 
-`NeuralNetwork/GeoCNN.tcl` creates the first RM using the actual HLS feature extractor and classifier. The 96-bit input stream and 32-bit physical feature stream use ready/valid handshakes; the latter carries 27 useful bits. The partition boundary is the free running ready/valid stream of the cores (valid, data, ready, result_valid, class) plus the clock and the reset, which is low until `dfx_control` reports the partition coupled (`cfg_ready`); there is no adapter in the RM. Both HLS cores share that reset and clock. The RM sees no filter or model ID.
+`NeuralNetwork/GeoCNN.tcl` creates the boot RM using the HLS feature extractor and classifier. `NeuralNetwork/Direct_CNN.tcl` and `NeuralNetwork/SNN.tcl` create the other two RMs. All three expose the same 96-bit ready/valid input stream, class code, result-valid pulse, clock and active-low reset. The SNN uses `snn_class_index.vhd` to translate its 1–5 labels to 0–4. The reset stays asserted until `dfx_control` reports that the partition is coupled through `cfg_ready`.
 
-The first DFX configuration is `config_0`, partition `GestureIntegration_i/NeuralNetwork_0`, default RM `GeoCNN_inst_0`. The provisional floorplan in `NeuralNetwork/floorplan.xdc` reserves the bottom-right clock region X1Y0 with reset after reconfiguration and snapping. X1Y1 remains available to static ICAP logic. Re-evaluate the size when the remaining RMs are synthesized; the partition is not yet a final validated multi-RM floorplan.
+`impl_1` builds the GeoCNN boot configuration (`config_0`). Its child runs
+`impl_direct` and `impl_snn` build `config_direct` and `config_snn` for the
+same `GestureIntegration_i/NeuralNetwork_0` partition. The floorplan in
+`NeuralNetwork/floorplan.xdc` reserves the bottom-right clock region X1Y0
+with reset after reconfiguration and snapping. X1Y1 remains available to static ICAP logic.
 
 ## Acquisition contract
 
@@ -80,7 +86,7 @@ cc -std=c11 -Wall -Wextra -Werror -IVitisFiles/application -IVitisFiles/applicat
 The windows are three instances of `imu_window` (`Inference/window.vhd`, one per filter) inside the runner. They take the Raw, FIR and IIR parts of the 320-bit sample word that also goes to the BRAM writer (stride 1, 147 samples, 512-sample buffer). Every window is read once per network of the frame (`NETWORKS`: three, one in the GeoCNN-only test) and then slides on by one sample, so every network sees the same window. The scheduler holds the windows in reset until DFX is ready and starts them at the first commit after that: the first window ends 147 samples after it (about 3 s), later ones one sample after the window before, and `result_sequence` is the same commit-based index as before. The BRAM is no longer read by the PL: the PS has it for the UART stream, the result ring is written to it.
 
 
-One transaction = one chronological window of 147 samples, on a 96-bit ready/valid interface (GX GY GZ AX AY AZ, low to high). The static FSM sends exactly 147 accepted samples, then waits for one three-bit class (0–4). No model or filter identity enters the NN. Each active network always executes Raw, FIR, IIR in that order. Geometry receives Q6; Direct CNN and SNN receive Q12 from the existing normalizer. The initial RM is GeoCNN. Across frames the scheduler alternates Geo→Direct→SNN and SNN→Direct→Geo, requiring two configuration requests per frame. All nine results use the same snapshotted committed window end, and publish together in fixed model-major/filter-minor order. The late flag is explicit; the fault flag is always 0. Acquisition retains priority on BRAM port B; the PS reads port A independently. The result transport and PL-controlled ICAPE2 infrastructure are implemented; the remaining RMs and hardware verification are pending.
+One transaction = one chronological window of 147 samples, on a 96-bit ready/valid interface (GX GY GZ AX AY AZ, low to high). The static FSM sends exactly 147 accepted samples, then waits for one three-bit class (0–4). No model or filter identity enters the NN. Each active network always executes Raw, FIR, IIR in that order. Geometry receives Q6; Direct CNN and SNN receive Q12 from the existing normalizer. The initial RM is GeoCNN. Across frames the scheduler alternates Geo→Direct→SNN and SNN→Direct→Geo, requiring two configuration requests per frame. All nine results use the same snapshotted committed window end, and publish together in fixed model-major/filter-minor order. The late flag marks a new sample arriving before inference finishes. Acquisition retains priority on BRAM port B, and the PS reads port A independently.
 
 The XSim test `sim/tb_inference_scheduler.vhd` exercises the scheduler, network runner with its windows, writer, arbiter and normalizer with a RAM model and a simulated RM/DFX handshake, including samples before arming, window sliding, concurrent writes, PS reads, and backpressure. It does not measure actual NN or DFX latency. `sim/tb_window.vhd` tests `imu_window` alone (stride, passes, full buffer, output stalls).
 
@@ -127,17 +133,15 @@ The static DFX.bd uses AMD DFX Controller v1.0 and ICAP arbiter v1.0, as in Assi
 The firmware embeds the matching partial binaries as little-endian configuration
 words in DDR. Startup selects ICAP, flushes caches, programs and reads back
 the DFX tables, verifies the initial GeoCNN slot, and arms the static PL.
-Only GeoCNN is integrated today. The complete three-network firmware requires
-both additional real RMs.
+GestureCapture provisions all three RMs before arming the scheduler.
 
-The updated existing XSim test includes the real control FSM and isolation with a simulated VSM, exercises two inference rounds/four simulated swaps, and checks the isolation. Its second entity tb_dfx_control covers arming, trigger, decouple, reset, completion and the isolation of ready/result_valid. The simplified control, scheduler, runner and RM boundary are simulated and the block design builds and validates; the full implementation and the partial bitstreams have not been regenerated since that change.
+The XSim test includes the real control FSM and a simulated VSM. It checks four
+switches, 2,646 sample transfers and the result ring. The current v2 routes
+met 125 MHz timing, and both child configurations passed Vivado PR verification.
 
+## Three-network board bring-up
 
-## GeoCNN-only board bring-up
-
-The generated project uses GeoCNN-only DFX testing until the other RMs are
-integrated. The scheduler produces Raw/FIR/IIR GeoCNN classifications,
-publishes code 7 for unavailable results, and reloads the actual GeoCNN
-before the next frame. The firmware mode is derived from that project.
-
-The bring-up test can check real acquisition, UART, integer-reference classification, and repeated ICAPE2 reconfiguration; it cannot verify switching to the unavailable networks. The full bitstream and partial binary must be generated from the same routed design. Connect via JTAG and UART (usually /dev/ttyUSB1), with the IMU connected according to the XDC. Do not press the reset or reconfiguration buttons during the test.
+Connect JTAG, UART (usually `/dev/ttyUSB1`), and the IMU. Launch GestureCapture
+in Vitis with the full GeoCNN bitstream from the matching XSA. Open the PC GUI,
+start a recording and keep the IMU still during the initial 146-sample prehistory.
+Check for **9/9 streams** and verify that the deadline flag stays clear.

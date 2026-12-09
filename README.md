@@ -10,7 +10,7 @@ Zynq-7000 device support. The source of truth is `VivadoFiles/`,
 | --- | --- |
 | `VivadoFiles/` | VHDL, constraints and block-design Tcl for the FPGA design |
 | `VitisFiles/application/` | ARM application that streams IMU samples over UART |
-| `VitisFiles/hls/` | Vitis HLS cores: `imu_compensate`, `FIR_lowpass`, `IIR_lowpass`, `geometry_features`, `geometry_cnn`, `direct_cnn` (folder `CNN_direct`). It is a Vitis workspace: open `VitisFiles/hls` and every core is an HLS component (`hls_config.cfg`, `vitis-comp.json`) with C simulation vectors, synthesis and IP packaging set up; build output goes to `<core>/<core>/` and is ignored. |
+| `VitisFiles/hls/` | Vitis HLS cores. The gesture build uses `imu_compensate`, `FIR_lowpass`, `IIR_lowpass`, `geometry_features`, `geometry_cnn`, `direct_cnn` (folder `CNN_direct`) and `SNNClassify` (folder `SNN`). Open `VitisFiles/hls` in Vitis to edit individual components. |
 | `scripts/`, `setup.sh`, `setup.ps1` | Rebuild the Vivado project, HLS cores and Vitis workspace |
 | `PCFiles/acquisition/` | Serial protocol decoder, recorders and viewers for IMU captures |
 | `PCFiles/dataset/` | Calibration analysis, bit-exact compensator model, training-data generation |
@@ -29,24 +29,25 @@ For the integrated FPGA/DFX/GUI application on Linux, run:
 ./setup.sh gesture all
 ```
 
-This exports the five HLS cores, creates the complete block design from Tcl,
-implements hardware, exports the matching XSA and GeoCNN partial bitstream,
-and builds the ARM firmware. Only GeoCNN is currently integrated; Direct CNN
-and SNN results remain unavailable rather than being fabricated.
+This builds the seven HLS cores, recreates the GestureIntegration v2 block
+designs from Tcl, implements all three DFX configurations, and exports the
+GeoCNN boot XSA and all three matching partial binaries. It then builds
+GestureCapture with those partials embedded.
 
 Use `gesture vivado` to create the block designs without implementation,
 `gesture hardware` to implement that project and export its bitstreams/XSA,
-or `gesture software` to build
-the firmware from the exported hardware. All outputs are generated, not
-tracked sources. Choose new output paths for an independent build:
+or `gesture software` to build the firmware from the exported hardware.
+Choose fresh output paths to keep an existing project or Vitis workspace:
 
 ```bash
-INTEGRATION_BUILD_DIR="$PWD/Vivado/new_build" \
-INTEGRATION_VITIS_DIR="$PWD/Vivado/new_build_vitis" \
+INTEGRATION_BUILD_DIR="$PWD/.build/gesture-demo/vivado" \
+INTEGRATION_VITIS_DIR="$PWD/.build/gesture-demo/vitis" \
 ./setup.sh gesture all
 ```
 
-Both project paths must be fresh for an all-mode build. See
+The defaults are `Vivado/GestureIntegration_v2` and
+`VitisFiles/GestureIntegration`. A separate Vivado output path also gets a
+separate HLS repository. See
 [Gesture integration](VivadoFiles/GestureIntegration/README.md) for Tcl
 commands, the hardware interface and verification.
 
@@ -127,8 +128,9 @@ $env:IMU_XSA = (Resolve-Path ".\.build\IMU_data_transmitter_wrapper.xsa").Path
 
 - `Vivado/IMU_data_transmitter/Vivado.xpr`: open in Vivado to edit the block designs. Setup refuses
   to run while this project folder exists; move that project to a backup first.
-- `Vivado/GestureIntegration/VivadoIntegration.xpr`: gesture inference integration project.
-- `Vivado/ip/`: exported HLS IP for gesture integration.
+- `Vivado/GestureIntegration_v2/VivadoIntegration.xpr`: gesture inference integration project.
+- `Vivado/HLS_v2/ip/`: exported HLS IP for gesture integration.
+- `VitisFiles/GestureIntegration/GestureCapture/build/GestureCapture.elf`: gesture firmware with the three DFX partials.
 - `.build/` (or `IMU_BUILD_DIR`): HLS projects and IP (`ip/`), build logs,
   timing/utilization reports and the exported `IMU_data_transmitter_wrapper.xsa`.
 - `.build/vitis/`: Vitis workspace (platform DataFetcher, application DataTransmitter).
@@ -359,8 +361,8 @@ Out of context at 8 ns (Vivado 2025.2, xc7z020, after place and route):
 | `geometry_cnn` | 1,433 (2.7 %) | 1,545 (1.5 %) | 1 (0.5 %) | 3 (2.1 %) | 6.77 ns, met | about 12,500 |
 
 Both cores do their products on pipelined DSP48E1 multipliers that take a new product every clock: one in `geometry_cnn`,
-two in `geometry_features`. The next window arrives after about 2.5 million clocks. The cores are not part of
-`setup.sh` or the block design yet.
+two in `geometry_features`. The next window arrives after about 2.5 million clocks.
+`setup.sh gesture` packages both cores for the GeoCNN boot configuration.
 
 ## Direct CNN on the FPGA (HLS)
 

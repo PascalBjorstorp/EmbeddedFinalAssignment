@@ -9,14 +9,14 @@ case "$mode" in
     all|quick|vivado|hardware|software|check) ;;
     -h|--help)
         echo "Usage: ./setup.sh [gesture] [all|quick|vivado|hardware|software|check]"
-        echo "  gesture   Build the integrated GeoCNN/DFX/GUI hardware (otherwise raw acquisition)"
+        echo "  gesture   Build GeoCNN, Direct CNN, and SNN on the integrated DFX hardware"
         echo "  all       Rebuild FPGA hardware and Vitis application (default)"
         echo "  quick     Alias for all (build matching hardware and software)"
         echo "  vivado    Recreate Vivado project only"
         echo "  hardware  Create/implement hardware and export XSA (gesture: can use existing project)"
         echo "  software  Build platform/application from generated or explicitly selected XSA"
         echo "  check     Detect installed tools without building anything"
-        echo "Gesture outputs: Vivado/GestureIntegration and VitisFiles/GestureIntegration."
+        echo "Gesture outputs: Vivado/GestureIntegration_v2 and VitisFiles/GestureIntegration."
         echo "Set INTEGRATION_BUILD_DIR / INTEGRATION_VITIS_DIR for a separate gesture build."
         echo "Raw acquisition outputs use IMU_BUILD_DIR (default: .build)."
         exit 0 ;;
@@ -32,7 +32,7 @@ vivado="${VIVADO:-$(command -v vivado || true)}"
 vitis="${VITIS:-$(command -v vitis || true)}"
 if [[ -z "$vivado" || -z "$vitis" ]]; then
     for release in 2026.1 2025.2; do
-        for base in /tools/Xilinx /tools/AMD /opt/Xilinx /opt/AMD /opt/amd /opt "$HOME"/Xilinx "$HOME"/AMD "$HOME" "$HOME"/* "$HOME"/*/*; do
+        for base in /tools /tools/Xilinx /tools/AMD /opt/Xilinx /opt/AMD /opt/amd /opt "$HOME"/Xilinx "$HOME"/AMD "$HOME" "$HOME"/* "$HOME"/*/*; do
             for layout in "$base/$release" "$base"; do
                 if [[ -x "$layout/Vivado/bin/vivado" && -x "$layout/Vitis/bin/vitis" ]]; then
                     vivado="$layout/Vivado/bin/vivado"
@@ -64,16 +64,22 @@ if [[ "$vivado_release" != "$vitis_release" || ! "$vivado_release" =~ ^(2025\.2|
 fi
 echo "Vivado $vivado_release: $vivado"
 echo "Vitis  $vitis_release: $vitis"
-if [[ "$vivado_release" == 2026.1 ]]; then
+if [[ "$vivado_release" == 2026.1 && "$target" == acquisition ]]; then
     echo "2026.1 support is experimental."
 fi
 [[ "$mode" == check ]] && exit 0
 [[ "$mode" == quick ]] && mode=all
 
 if [[ "$target" == gesture ]]; then
-    export INTEGRATION_BUILD_DIR="$(realpath -m "${INTEGRATION_BUILD_DIR:-$root/Vivado/GestureIntegration}")"
+    default_gesture_project="$root/Vivado/GestureIntegration_v2"
+    export INTEGRATION_BUILD_DIR="$(realpath -m "${INTEGRATION_BUILD_DIR:-$default_gesture_project}")"
     export INTEGRATION_VITIS_DIR="$(realpath -m "${INTEGRATION_VITIS_DIR:-$root/VitisFiles/GestureIntegration}")"
-    export IMU_BUILD_DIR="$(realpath -m "${GESTURE_HLS_DIR:-$root/Vivado}")"
+    if [[ "$INTEGRATION_BUILD_DIR" == "$default_gesture_project" ]]; then
+        default_gesture_hls="$root/Vivado/HLS_v2"
+    else
+        default_gesture_hls="${INTEGRATION_BUILD_DIR}_hls"
+    fi
+    export IMU_BUILD_DIR="$(realpath -m "${GESTURE_HLS_DIR:-$default_gesture_hls}")"
     export INTEGRATION_IP_DIR="$IMU_BUILD_DIR/ip"
     xpr="$INTEGRATION_BUILD_DIR/VivadoIntegration.xpr"
     xsa="$INTEGRATION_BUILD_DIR/GestureIntegration.xsa"
@@ -81,7 +87,7 @@ if [[ "$target" == gesture ]]; then
     elf="$workspace/GestureCapture/build/GestureCapture.elf"
     vivado_script=setup_integration_vivado.tcl
     vitis_script=setup_integration_vitis.py
-    cores=(imu_compensate FIR_lowpass IIR_lowpass geometry_features geometry_cnn)
+    cores=(imu_compensate FIR_lowpass IIR_lowpass geometry_features geometry_cnn direct_cnn SNNClassify)
     vivado_args=()
 else
     xpr="$root/Vivado/IMU_data_transmitter/Vivado.xpr"
