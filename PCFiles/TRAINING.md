@@ -95,6 +95,7 @@ source-tagged O/A/S training view and source quotas as the geometry model:
 python CNN_direct/cnn_mlp.py
 python CNN_direct/cnn_architecture_experiments.py
 python CNN_direct/cnn_feature_experiments.py
+python CNN_direct/direct_cnn_hls_export.py
 ```
 
 All three use the 9,475 selected training recordings (475 O, 2,000 A,
@@ -109,6 +110,39 @@ used in previous validation experiments; this is not a blind test.
 Each script supports `--dataset` for explicitly selecting an archive and
 `--results` to choose an output directory. Training prints actual source
 draw counts; the direct CNN also writes source_sampling.json.
+The main direct CNN appends squared acceleration and gyroscope magnitudes to
+the six per-axis inputs. For each sensor group it computes `x*x + y*y + z*z`
+after applying the saved per-axis mean/std normalization; no square root is
+used. FPGA inference must use the same normalization order and sum-of-squares
+scaling, with enough accumulator width to avoid overflow. The checkpoint and
+`preprocessing.npz` identify this input transform.
+The exporter folds BatchNorm, verifies its floating-point reference against
+PyTorch, compares candidate fixed-point formats on FIR validation recordings,
+and writes `direct_cnn_constants.h`, numeric-check results, and validation
+vectors under `.build/direct_cnn_hls/`. Its activation sweep includes wider
+integer ranges for the squared-magnitude inputs; a format is exported only
+when validation predictions match PyTorch and no saturation or accumulator
+overflow occurs. The selected model uses 24:9 activations and 12:3 weights.
+The exporter also derives per-layer HLS MAC accumulator widths from a
+worst-case bound over the full signed activation range and quantized weights.
+The current HLS constants and FIR C-simulation vectors are bundled in
+`VitisFiles/hls/CNN_direct/model/`; regenerating them requires the checkpoint,
+preprocessing parameters and validation dataset.
+
+The separate HLS core and testbench are in `VitisFiles/hls/CNN_direct/`.
+Run the repository's Vitis HLS Tcl flow from the root. It uses a complete
+`.build/direct_cnn_hls/` export when available and otherwise uses the bundled
+model package:
+
+```bash
+IMU_BUILD_DIR="$PWD/.build" IMU_HLS_CORE=direct_cnn \
+    vitis-run --mode hls --tcl scripts/setup_hls.tcl
+```
+
+This C-simulates the core against the fixed-point reference, synthesizes it for
+the PYNQ-Z2, and exports an IP package. It does not yet connect the core to a
+Vivado block design; validate that the live hardware supplies the same Q12
+preprocessed windows before integration.
 
 The whole-session holdout script intentionally uses the original archive:
 pretrained synthetic models and augmented parents may include the held-out

@@ -11,14 +11,7 @@ if {[file exists [file join $project Vivado.xpr]]} {error "Move the existing Viv
 create_project Vivado $project -part xc7z020clg400-1
 set_property target_language VHDL [current_project]
 set_property XPM_LIBRARIES {XPM_CDC XPM_MEMORY XPM_FIFO} [current_project]
-set shared_ip [file join $root Vivado ip]
-file mkdir $shared_ip
-foreach core {imu_compensate FIR_lowpass IIR_lowpass} {
-    set source_ip [file join $out ip $core]
-    set target_ip [file join $shared_ip $core]
-    if {![file exists $target_ip]} {file copy $source_ip $target_ip}
-}
-set_property ip_repo_paths [list $shared_ip] [current_project]
+set_property ip_repo_paths [list [file join $out ip]] [current_project]
 update_ip_catalog
 foreach core {imu_compensate FIR_lowpass IIR_lowpass} {
     if {![llength [get_ipdefs -all xilinx.com:hls:$core:1.0]]} {error "Missing HLS IP: $core"}

@@ -7,11 +7,9 @@
 #include "xuartps.h"
 #include "sleep.h"
 
-/* Firmware with matching partial bitstreams provisions and arms the DFX slot.
- * The capture-only build contains no partial bitstreams and never arms it. */
-#define DFX_REG_BASE 0x40020000U
-#define DFX_ARM_BASE 0x40030000U
-#ifdef GESTURE_DFX_BITSTREAMS
+/* Provision the DFX slot once using the matching partial bitstreams. */
+#define DFX_REG_BASE XPAR_XPRC_0_BASEADDR
+#define DFX_ARM_BASE XPAR_XGPIO_0_BASEADDR
 #include "xdevcfg.h"
 #include "xprc.h"
 #include "xil_cache.h"
@@ -25,9 +23,7 @@ static int dfx_init(void)
     XPrc_Config *pcfg=XPrc_LookupConfig(DFX_REG_BASE);
     if (!dcfg || !pcfg) return XST_FAILURE;
 
-    /* Vitis 2025.2 SDT generates a flat initializer for XPrc_Config's
-     * per-VSM arrays. Restore the actual single-socket configuration
-     * using the matching hardware platform's constants. */
+    /* Restore per-VSM fields misinitialized by Vitis 2025.2 SDT generation. */
     XPrc_Config cfg=*pcfg;
     cfg.NumberOfRms[0]=XPAR_XPRC_0_NUM_RMS;
     cfg.NumberOfRmsAllocated[0]=XPAR_XPRC_0_NUM_RMS_ALLOC;
@@ -94,7 +90,6 @@ static int dfx_init(void)
     }
     return XST_FAILURE;
 }
-#endif
 
 #define UART_BASE STDOUT_BASEADDRESS
 #define UART_BAUD 4000000U
@@ -160,13 +155,11 @@ int main(void)
 {
     init_platform();
     if (init_uart()!=XST_SUCCESS) return XST_FAILURE;
-#ifdef GESTURE_DFX_BITSTREAMS
     if (dfx_init()!=XST_SUCCESS) event(GESTURE_FAULT,0,0x50001U);
-#endif
     uint32_t sample_cursor, result_cursor, previous_samples, previous_results;
     uint32_t old_sample_fault, old_result_fault;
     struct capture_sample sample;
-    struct inference_result result;
+    struct inference_result result = {0};
     uint8_t packet[GESTURE_SAMPLE_SIZE];
 
     for (;;) {

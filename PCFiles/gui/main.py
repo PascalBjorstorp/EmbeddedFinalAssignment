@@ -13,12 +13,12 @@ from PySide6 import QtCore, QtGui, QtWidgets as Q
 import pyqtgraph as pg
 
 from stream import capture_serial
-from recording import (CLASSES, MODES, NETWORKS, UNKNOWN, WINDOW, HISTORY,
+from recording import (CLASSES, MODES, NETWORKS, UNKNOWN, HISTORY,
                        ROOT, agreed_events, confirm_all, discover_recordings, load_recording, project)
 
 COLORS = ("#8b9bad", "#a78bfa", "#2dd4bf", "#60a5fa", "#f0ac55")
 MODE_COLORS = ("#a9b5c5", "#60a5fa", "#2dd4bf")
-BG, PANEL, TEXT, MUTED = "#111923", "#192432", "#e7edf5", "#a1afc0"
+PANEL, TEXT, MUTED = "#192432", "#e7edf5", "#a1afc0"
 MISSING = "#344252"
 
 STYLE = """
@@ -95,6 +95,19 @@ def configure_plot(plot):
         axis = plot.getAxis(name)
         axis.setPen(pg.mkPen("#66778b"))
         axis.setTextPen(pg.mkPen(MUTED))
+
+
+def trajectory_plot():
+    plot = pg.PlotWidget()
+    configure_plot(plot)
+    plot.setAspectLocked(True)
+    plot.setLabel("bottom", "PCA 1", units="cm")
+    plot.setLabel("left", "PCA 2", units="cm")
+    plot.showGrid(x=True, y=True, alpha=.2)
+    plot.plot()
+    for color in ("#4ade80", "#f87171"):
+        plot.plot(pen=None, symbol="o", symbolSize=8, symbolBrush=color, symbolPen=None)
+    return plot
 
 
 class LoadWorker(QtCore.QObject):
@@ -215,8 +228,8 @@ class MainWindow(Q.QMainWindow):
         self.ref_net = combo(NETWORKS)
         self.ref_mode = combo(MODES)
         self.ref_mode.setCurrentIndex(1)
-        self.ref_net.currentIndexChanged.connect(self.recompute)
-        self.ref_mode.currentIndexChanged.connect(self.recompute)
+        self.ref_net.currentIndexChanged.connect(self.rebuild_events)
+        self.ref_mode.currentIndexChanged.connect(self.rebuild_events)
         self.threshold_button = Q.QPushButton("Thresholds…")
         self.threshold_button.clicked.connect(self.edit_thresholds)
         self.threshold_button.setEnabled(False)
@@ -282,7 +295,7 @@ class MainWindow(Q.QMainWindow):
         self.detail_title.setWordWrap(True)
         detail_header.addWidget(self.detail_title, 1)
         self.mode_view = combo(("All filters", *MODES))
-        self.mode_view.currentIndexChanged.connect(self.refresh_detail)
+        self.mode_view.currentIndexChanged.connect(self.show_filters)
         self.prediction_view = combo(("Confirmed", "Instantaneous"))
         self.prediction_view.currentIndexChanged.connect(self.refresh_detail)
         detail_header.addWidget(self.mode_view)
@@ -296,20 +309,15 @@ class MainWindow(Q.QMainWindow):
         self.window_info.setWordWrap(True)
         detail_layout.addWidget(self.window_info)
 
-        self.plot_row = Q.QHBoxLayout()
+        plot_row = Q.QHBoxLayout()
         self.plots = []
         for mode in MODES:
-            plot = pg.PlotWidget()
-            configure_plot(plot)
-            plot.setAspectLocked(True)
-            plot.setLabel("bottom", "PCA 1", units="cm")
-            plot.setLabel("left", "PCA 2", units="cm")
-            plot.showGrid(x=True, y=True, alpha=.2)
+            plot = trajectory_plot()
             plot.setFixedHeight(212)
             plot.setMouseEnabled(x=False, y=False)
             self.plots.append(plot)
-            self.plot_row.addWidget(plot, 1)
-        detail_layout.addLayout(self.plot_row, 1)
+            plot_row.addWidget(plot, 1)
+        detail_layout.addLayout(plot_row, 1)
         for plot in self.plots:
             plot.setToolTip("Estimated displacement · shared PCA basis and scale · green start / red end")
 
@@ -328,8 +336,7 @@ class MainWindow(Q.QMainWindow):
         self.table.setSelectionMode(Q.QAbstractItemView.SelectionMode.NoSelection)
         self.table.setAlternatingRowColors(True)
         detail_layout.addWidget(self.table)
-        self.detail_group = group("Trajectory & predictions", detail_layout)
-        layout.addWidget(self.detail_group)
+        layout.addWidget(group("Trajectory & predictions", detail_layout))
         layout.addStretch(1)
 
     def load_selected(self):
@@ -478,9 +485,14 @@ class MainWindow(Q.QMainWindow):
     def recompute(self, *_):
         if self.recording is None:
             return
-        self.confirmed, events = confirm_all(self.recording, self.thresholds)
+        self.confirmed, self.confirmation_events = confirm_all(self.recording, self.thresholds)
+        self.rebuild_events()
+
+    def rebuild_events(self, *_):
+        if self.recording is None:
+            return
         ref = (self.ref_net.currentIndex(), self.ref_mode.currentIndex())
-        self.events = agreed_events(self.recording, self.confirmed, events, *ref)       # a gesture is shown where all modes agree
+        self.events = agreed_events(self.recording, self.confirmed, self.confirmation_events, *ref)
         self.gallery.blockSignals(True)
         self.gallery.clear()
         for i, (index, cls, start) in enumerate(self.events):
@@ -573,6 +585,11 @@ class MainWindow(Q.QMainWindow):
         if 0 <= x <= self.recording.times[-1]+1/self.recording.rate:
             self.select_window(int(np.clip(np.floor(x*self.recording.rate), 0, len(self.recording.times)-1)))      # a window spans [t, t+1/rate)
 
+    def show_filters(self, *_):
+        selected = self.mode_view.currentIndex()
+        for i, plot in enumerate(self.plots):
+            plot.setVisible(selected == 0 or i == selected-1)
+
     def refresh_detail(self, *_):
         self.draw_timeline()
         if self.current_window is not None:
@@ -591,12 +608,10 @@ class MainWindow(Q.QMainWindow):
         self.gallery.blockSignals(True)
         self.gallery.setCurrentRow(row)
         self.gallery.blockSignals(False)
-        for plot in self.plots:
-            plot.clear()
         self.enlarge_button.setEnabled(True)
         t = r.times[index]
         n, m = self.ref_net.currentIndex(), self.ref_mode.currentIndex()
-        name, _, pending = prediction_display(int(r.predictions[index,n,m]), int(self.confirmed[index,n,m]), self.prediction_view.currentIndex() == 0)
+        name, _, _ = prediction_display(int(r.predictions[index,n,m]), int(self.confirmed[index,n,m]), self.prediction_view.currentIndex() == 0)
         self.detail_title.setText(f"{name}  ·  {t:.2f} s")
         self.window_info.setText(f"Window {index-HISTORY}–{index}")
         self.window_info.setToolTip(f"147 samples · {t-HISTORY/r.rate:.3f}–{t:.3f} s")
@@ -606,9 +621,8 @@ class MainWindow(Q.QMainWindow):
         if hasattr(self, "cursor"):
             self.cursor.setPos(t)
         xy = self.get_projection(index)
-        selected = self.mode_view.currentIndex()
+        self.show_filters()
         for i, plot in enumerate(self.plots):
-            plot.setVisible(selected == 0 or i == selected-1)
             self.draw_trajectory(plot, xy, i)
         use_confirmed = self.prediction_view.currentIndex() == 0
         for n in range(3):
@@ -636,11 +650,10 @@ class MainWindow(Q.QMainWindow):
         center = (lo+hi)/2
         span = max(float((hi-lo).max())*1.12, .5)
         plot.setTitle(MODES[i], color=TEXT, size="11pt")
-        plot.plot(xy[i,:,0], xy[i,:,1], pen=pg.mkPen(MODE_COLORS[i], width=2))
-        plot.plot([xy[i,0,0]], [xy[i,0,1]], pen=None, symbol="o", symbolSize=8,
-                  symbolBrush="#4ade80", symbolPen=None)
-        plot.plot([xy[i,-1,0]], [xy[i,-1,1]], pen=None, symbol="o", symbolSize=8,
-                  symbolBrush="#f87171", symbolPen=None)
+        curve, start, end = plot.listDataItems()
+        curve.setData(xy[i,:,0], xy[i,:,1], pen=pg.mkPen(MODE_COLORS[i], width=2))
+        start.setData(xy[i,:1,0], xy[i,:1,1])
+        end.setData(xy[i,-1:,0], xy[i,-1:,1])
         plot.setRange(xRange=(center[0]-span/2, center[0]+span/2),
                       yRange=(center[1]-span/2, center[1]+span/2), padding=0)
 
@@ -656,15 +669,9 @@ class MainWindow(Q.QMainWindow):
         mode = combo(MODES)
         mode.setCurrentIndex(self.mode_view.currentIndex()-1 if self.mode_view.currentIndex() else self.ref_mode.currentIndex())
         layout.addWidget(mode)
-        plot = pg.PlotWidget()
-        configure_plot(plot)
-        plot.setAspectLocked(True)
-        plot.setLabel("bottom", "PCA 1", units="cm")
-        plot.setLabel("left", "PCA 2", units="cm")
-        plot.showGrid(x=True, y=True, alpha=.2)
+        plot = trajectory_plot()
         layout.addWidget(plot, 1)
         def redraw(i):
-            plot.clear()
             self.draw_trajectory(plot, xy, i)
         mode.currentIndexChanged.connect(redraw)
         redraw(mode.currentIndex())

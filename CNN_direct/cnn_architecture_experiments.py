@@ -28,7 +28,7 @@ MODEL_FAMILIES = {
     "deep_3conv": {"kind": "standard", "widths": (32, 32, 16)},
     "depthwise_pointwise": {"kind": "separable", "widths": (32, 16)},
 }
-KERNEL_SIZES = (3, 5, 7)
+KERNEL_SIZES = (3, 5, 7, 9, 11, 15)
 PADDING_MODES = ("same", "valid")
 
 
@@ -220,7 +220,7 @@ def save_confusion_matrix(confusion, class_names, output_path):
     ax.set_yticks(np.arange(len(class_names)))
     ax.set_yticklabels(class_names)
     ax.set(xlabel="Predicted class", ylabel="True class",
-           title="Architecture winner: held-out test")
+           title="Architecture winner: validation")
     threshold = confusion.max() / 2
     for row in range(len(class_names)):
         for column in range(len(class_names)):
@@ -241,7 +241,7 @@ def main():
                         default=list(MODEL_FAMILIES),
                         help="CNN families/depths to compare; defaults to all five.")
     parser.add_argument("--kernel-sizes", nargs="+", type=int, choices=KERNEL_SIZES,
-                        default=list(KERNEL_SIZES),
+                        default=[3, 5, 7],
                         help="Odd temporal kernel sizes to compare; defaults to 3, 5, and 7.")
     parser.add_argument("--paddings", nargs="+", choices=PADDING_MODES,
                         default=list(PADDING_MODES),
@@ -264,24 +264,19 @@ def main():
         mode=base.TRAINING_MODE, split=None, return_metadata=True, dataset_path=args.dataset)
     labels = np.asarray(labels, dtype=np.int32)
     class_names = [name for name, _ in sorted(CLASSES.items(), key=lambda item: item[1])]
-    train_idx, val_idx, test_idx = base.fixed_source_split(labels, metadata)
+    train_idx, val_idx = base.fixed_source_split(labels, metadata)
     val_idx = val_idx[metadata["preprocessing_modes"][val_idx] == base.VALIDATION_MODE]
-    test_idx = test_idx[metadata["preprocessing_modes"][test_idx] == base.VALIDATION_MODE]
 
     X_train, y_train, contexts = base.make_dataset(
         recordings, labels, train_idx, return_context=True)
     X_val, y_val = base.make_dataset(recordings, labels, val_idx)
-    X_test, y_test = base.make_dataset(recordings, labels, test_idx)
     mean = X_train.mean(axis=(0, 1), dtype=np.float64).astype(np.float32)
     std = X_train.std(axis=(0, 1), dtype=np.float64).astype(np.float32)
     std = np.where(std < 1e-6, 1.0, std).astype(np.float32)
     X_train = (X_train - mean) / std
     X_val = (X_val - mean) / std
-    X_test = (X_test - mean) / std
 
-    print("Split windows:", len(X_train), "train,", len(X_val), "validation,",
-          len(X_test), "test")
-    print("The test split is reserved for the validation-selected winner; not a fresh independent test.")
+    print("Split windows:", len(X_train), "train,", len(X_val), "validation")
     train_data = base.make_training_data(X_train, y_train, contexts, mean, std, metadata, train_idx)
     val_loader = base.make_loader(X_val, y_val)
     results = []
@@ -308,24 +303,19 @@ def main():
         row["val_macro_f1"], row["val_accuracy"], -row["parameters"]))
     winner_name = winner["name"]
     winner_spec = candidates[winner_name]
-    winner_model = build_model(winner_spec, X_test.shape[-1], len(class_names), base.DROPOUT)
+    winner_model = build_model(winner_spec, X_val.shape[-1], len(class_names), base.DROPOUT)
     winner_model.load_state_dict(checkpoints[winner_name])
     winner_model.to(device)
-    test_loader = base.make_loader(X_test, y_test)
-    test_loss, test_accuracy, test_macro_f1, test_confusion = evaluate(
-        winner_model, test_loader, nn.CrossEntropyLoss(), device, len(class_names))
-    winner["test_loss"] = test_loss
-    winner["test_accuracy"] = test_accuracy
-    winner["test_macro_f1"] = test_macro_f1
+    val_loader = base.make_loader(X_val, y_val)
+    val_loss, val_accuracy, val_macro_f1, val_confusion = evaluate(
+        winner_model, val_loader, nn.CrossEntropyLoss(), device, len(class_names))
 
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     results.sort(key=lambda row: (
         row["val_macro_f1"], row["val_accuracy"], -row["parameters"]), reverse=True)
     fieldnames = ("name", "family", "kind", "widths", "kernel_size", "padding",
                   "parameters", "best_epoch", "train_loss", "train_accuracy",
-                  "val_loss", "val_accuracy",
-                  "val_macro_f1", "seconds", "test_loss", "test_accuracy",
-                  "test_macro_f1")
+                  "val_loss", "val_accuracy", "val_macro_f1", "seconds")
     with (OUTPUT_DIR / "architecture_results.csv").open("w", newline="", encoding="utf-8") as stream:
         writer = csv.DictWriter(stream, fieldnames=fieldnames)
         writer.writeheader()
@@ -336,20 +326,19 @@ def main():
              class_names=class_names, channels=base.CHANNELS[base.CHANNEL_MODE],
              window_size=base.WINDOW_SIZE, sample_rate_hz=base.SAMPLE_RATE_HZ,
              train_recording_ids=np.unique(metadata["recording_ids"][train_idx]),
-             val_recording_ids=np.unique(metadata["recording_ids"][val_idx]),
-             test_recording_ids=np.unique(metadata["recording_ids"][test_idx]))
+             val_recording_ids=np.unique(metadata["recording_ids"][val_idx]))
     torch.save({"architecture": winner_spec,
                 "model_state_dict": checkpoints[winner_name],
                 "num_channels": X_train.shape[-1], "num_classes": len(class_names),
                 "class_names": class_names, "window_size": base.WINDOW_SIZE,
                 "pool_bins": base.POOL_BINS, "dropout": base.DROPOUT,
                 "best_epoch": winner["best_epoch"]}, OUTPUT_DIR / "best_model.pt")
-    save_confusion_matrix(test_confusion, class_names,
-                          OUTPUT_DIR / "test_confusion_matrix.png")
+    save_confusion_matrix(val_confusion, class_names,
+                          OUTPUT_DIR / "validation_confusion_matrix.png")
 
     print(f"\nValidation-selected architecture: {winner_name}")
-    print(f"Validation macro-F1: {winner['val_macro_f1']:.4f}; "
-          f"test accuracy: {test_accuracy:.2%}; test macro-F1: {test_macro_f1:.4f}")
+    print(f"Validation loss: {val_loss:.4f}; accuracy: {val_accuracy:.2%}; "
+          f"macro-F1: {val_macro_f1:.4f}")
     print(f"Saved comparison, winner checkpoint, preprocessing and confusion matrix to {OUTPUT_DIR}")
 
 

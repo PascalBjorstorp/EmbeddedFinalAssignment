@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 import torch
 from torch import nn
-from geometryFeatures import geometry,cnn_features,CNN_CHANNELS,CNN_TRAJECTORY_INDICES
+from geometryFeatures import geometry,feature_windows,CNN_CHANNELS,CNN_TRAJECTORY_INDICES
 
 BUILD=Path(__file__).resolve().parents[1]/'.build'
 
@@ -24,12 +24,6 @@ class GeometryCNN(nn.Module):
     def forward(self,x):
         h=self.conv(x)
         return self.head(torch.cat((nn.functional.avg_pool1d(h,4).flatten(1),h.amax(-1)),1))
-
-def model():
-    return GeometryCNN()
-
-def feature_windows(q,rates):
-    return np.concatenate([cnn_features(geometry(q[i:i+512],rates[i:i+512])) for i in range(0,len(q),512)])
 
 def shifted_window(q,shift):
     """Training-only zero-motion padding, in compensated physical Q6 units."""
@@ -87,7 +81,7 @@ def main():
     labels=torch.tensor(y[tr],device=dev).long().repeat_interleave(3)
     pools=[torch.tensor(np.flatnonzero(np.repeat(cat[tr]==c,3)),device=dev) for c in 'OAS']
     torch.manual_seed(args.seed)
-    net=model().to(dev);rng=torch.Generator(device=dev).manual_seed(args.seed+1000)
+    net=GeometryCNN().to(dev);rng=torch.Generator(device=dev).manual_seed(args.seed+1000)
     opt=torch.optim.AdamW(net.parameters(),lr=.003,weight_decay=.001)
     sched=torch.optim.lr_scheduler.CosineAnnealingLR(opt,args.steps,eta_min=.0002)
     for step in range(args.steps):

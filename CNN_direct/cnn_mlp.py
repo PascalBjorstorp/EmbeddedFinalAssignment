@@ -18,8 +18,7 @@ WINDOW_SIZE = 147
 CHANNEL_MODE = "all"  # "all", "accel", or "gyro"
 TRAINING_MODE = "mixed"
 VALIDATION_MODE = "FIR"
-VALIDATION_FRACTION = 0.20
-TEST_FRACTION = 0.20
+VALIDATION_FRACTION = 0.40
 EPOCHS = 200
 BATCH_SIZE = 128
 # Training-only improvements; set switches/values to baseline for ablations.
@@ -37,7 +36,7 @@ USE_AUGMENTATION = False  # A is already sensor-conditioned; do not distort O or
 AUG_PROB = 0.8
 AUG_SCALE = 0.10   # scale motion deviations by 0.9 to 1.1
 AUG_NOISE_STD = 0.02  # in normalized units
-RESULTS = Path(__file__).resolve().parent / "results" / "pytorch" / "oas_fixed_split" / CHANNEL_MODE
+RESULTS = Path(__file__).resolve().parent / "results" / "pytorch" / "oas_squared_magnitude" / CHANNEL_MODE
 CHANNELS = {"all": [0, 1, 2, 3, 4, 5], "accel": [0, 1, 2], "gyro": [3, 4, 5]}
 
 
@@ -58,57 +57,39 @@ def split_recordings(labels, recording_ids, training_only):
         raise ValueError("Rows for each recording must have consistent labels and metadata.")
 
     rng = np.random.default_rng(SEED)
-    train_ids, val_ids, test_ids = [], [], []
+    train_ids, val_ids = [], []
     for label in np.unique(recording_labels):
         class_indices = np.flatnonzero(recording_labels == label)
         forced_train = class_indices[recording_training_only[class_indices]]
         eligible = class_indices[~recording_training_only[class_indices]]
-        n_val = max(1, int(round(VALIDATION_FRACTION * len(class_indices))))
-        n_test = max(1, int(round(TEST_FRACTION * len(class_indices))))
-        if len(eligible) < n_val + n_test:
-            raise ValueError(f"Class {label}: not enough eligible recordings for validation and test.")
+        n_val = max(1, int(round(VALIDATION_FRACTION * len(eligible))))
+        if len(eligible) < n_val:
+            raise ValueError(f"Class {label}: not enough eligible recordings for validation.")
         shuffled = rng.permutation(eligible)
         val_ids.extend(unique_ids[shuffled[:n_val]])
-        test_ids.extend(unique_ids[shuffled[n_val:n_val+n_test]])
         train_ids.extend(unique_ids[forced_train])
-        train_ids.extend(unique_ids[shuffled[n_val+n_test:]])
+        train_ids.extend(unique_ids[shuffled[n_val:]])
 
     index_splits = []
-    for group_ids in (train_ids, val_ids, test_ids):
+    for group_ids in (train_ids, val_ids):
         indices = np.flatnonzero(np.isin(recording_ids, group_ids))
         index_splits.append(rng.permutation(indices))
     return tuple(index_splits)
 
 
 def fixed_source_split(labels, metadata):
-    """Keep the generator's fixed training split; subdivide only O validation.
-
-    The test subdivision is not an independent test: the original holdout has
-    already been used for model selection. Identical split for every seed.
-    """
+    """Keep the generator's training split and use its full original holdout for validation."""
     if metadata["mixture"] is None:
         return split_recordings(labels, metadata["recording_ids"], metadata["training_only"])
     ids = metadata["recording_ids"]
     categories = metadata["categories"]
     split = metadata["splits"]
     train = np.flatnonzero(split == "train")
-    holdout = np.flatnonzero(split == "validation")
-    if not np.all(categories[holdout] == "O") or not np.all(split[categories != "O"] == "train"):
+    validation = np.flatnonzero(split == "validation")
+    if not np.all(categories[validation] == "O") or not np.all(split[categories != "O"] == "train"):
         raise ValueError("Generated recordings must never enter evaluation.")
-    rng = np.random.default_rng(42)
-    val_ids, test_ids = [], []
-    for c in np.unique(labels):
-        eligible = rng.permutation(np.unique(ids[holdout[labels[holdout] == c]]))
-        if len(eligible) < 2:
-            raise ValueError("Each class requires at least two held-out original recordings.")
-        mid = (len(eligible)+1)//2
-        val_ids.extend(eligible[:mid])
-        test_ids.extend(eligible[mid:])
-    val = holdout[np.isin(ids[holdout], val_ids)]
-    test = holdout[np.isin(ids[holdout], test_ids)]
-    assert len(set(ids[train]) & set(ids[holdout])) == 0
-    assert len(val)+len(test)==len(holdout)
-    return train, val, test
+    assert len(set(ids[train]) & set(ids[validation])) == 0
+    return train, validation
 
 
 def make_training_data(X, y, contexts, mean, std, metadata, indices):
@@ -210,12 +191,30 @@ class AugmentedTrainingDataset(Dataset):
         return x, self.labels[idx]
 
 
+def append_squared_magnitude(inputs):
+    """Append per-sample squared acceleration and gyro magnitudes to (B, C, T) input."""
+    if inputs.ndim != 3 or inputs.shape[1] not in (3, 6):
+        raise ValueError("Expected IMU input with shape (batch, 3 or 6, time).")
+    channels = [inputs]
+    if inputs.shape[1] == 6:
+        channels.extend((
+            inputs[:, :3].square().sum(dim=1, keepdim=True),
+            inputs[:, 3:6].square().sum(dim=1, keepdim=True),
+        ))
+    else:
+        channels.append(inputs.square().sum(dim=1, keepdim=True))
+    return torch.cat(channels, dim=1)
+
+
 class IMUCNN(nn.Module):
-    """Input layout: (batch, channels, time); outputs unnormalized logits."""
+    """Six-axis IMU CNN with squared accel/gyro magnitudes derived in forward."""
     def __init__(self, num_channels, num_classes):
         super().__init__()
+        if num_channels not in (3, 6):
+            raise ValueError("Squared magnitude features require three or six IMU channels.")
+        magnitude_channels = 2 if num_channels == 6 else 1
         self.features = nn.Sequential(
-            nn.Conv1d(num_channels, 32, kernel_size=15, padding=2),
+            nn.Conv1d(num_channels + magnitude_channels, 32, kernel_size=15, padding=2),
             nn.BatchNorm1d(32),
             nn.ReLU(),
             nn.MaxPool1d(2),
@@ -230,7 +229,7 @@ class IMUCNN(nn.Module):
         self.classifier = nn.Linear(16*POOL_BINS, num_classes)
 
     def forward(self, x):
-        return self.classifier(self.features(x))
+        return self.classifier(self.features(append_squared_magnitude(x)))
 
 
 def make_loader(X, y, shuffle=False):
@@ -295,12 +294,9 @@ def main():
     expected_labels = np.arange(num_classes)
     if len(recordings) != len(labels) or not np.array_equal(np.unique(labels), expected_labels):
         raise ValueError("Data must contain every consecutive class label.")
-    train_idx, val_idx, test_idx = fixed_source_split(labels, metadata)
-    if metadata["mixture"] is not None:
-        print("Evaluation uses two disjoint subdivisions of the fixed original holdout; not an independent test.")
+    train_idx, val_idx = fixed_source_split(labels, metadata)
     val_idx = val_idx[metadata["preprocessing_modes"][val_idx] == VALIDATION_MODE]
-    test_idx = test_idx[metadata["preprocessing_modes"][test_idx] == VALIDATION_MODE]
-    for split_name, indices in (("Train", train_idx), ("Validation", val_idx), ("Test", test_idx)):
+    for split_name, indices in (("Train", train_idx), ("Validation", val_idx)):
         split_labels = labels[indices]
         if not np.array_equal(np.unique(split_labels), expected_labels):
             raise ValueError(f"{split_name} split must contain every class, including idle.")
@@ -310,14 +306,13 @@ def main():
     print(f"Window duration: {WINDOW_SIZE / SAMPLE_RATE_HZ:.3f} s")
     print(f"Training modes: {TRAINING_MODE}; validation mode: {VALIDATION_MODE}")
     print(f"Channels: {CHANNEL_MODE}; classes: {class_names}")
+    print("CNN inputs: standardized axes plus squared magnitude features (sum of squares)")
 
     X_train, y_train, train_contexts = make_dataset(
         recordings, labels, train_idx, return_context=True)
     X_val, y_val = make_dataset(recordings, labels, val_idx)
-    X_test, y_test = make_dataset(recordings, labels, test_idx)
     print("\nTensor shapes (recordings, time steps, channels):")
-    for name, X, y in (("Train", X_train, y_train), ("Validation", X_val, y_val),
-                       ("Test", X_test, y_test)):
+    for name, X, y in (("Train", X_train, y_train), ("Validation", X_val, y_val)):
         print(name, X.shape, "class counts:", np.bincount(y, minlength=num_classes))
 
     # Fit normalization using TRAINING data only, independently per channel.
@@ -326,22 +321,21 @@ def main():
     std = np.where(std < 1e-6, 1.0, std).astype(np.float32)
     X_train = (X_train - mean) / std
     X_val = (X_val - mean) / std
-    X_test = (X_test - mean) / std
+    original_ids = np.unique(metadata["recording_ids"][metadata["categories"] == "O"])
+    validation_ids = np.unique(metadata["recording_ids"][val_idx])
     np.savez(results / "preprocessing.npz", mean=mean, std=std,
              class_names=class_names, channels=CHANNELS[CHANNEL_MODE],
+             magnitude_features="squared_sum_of_standardized_axes",
              sample_rate_hz=SAMPLE_RATE_HZ, window_size=WINDOW_SIZE,
              training_mode=TRAINING_MODE, validation_mode=VALIDATION_MODE,
-             seed=SEED, validation_fraction=len(val_idx)/len(np.unique(metadata["recording_ids"])),
-             test_fraction=len(test_idx)/len(np.unique(metadata["recording_ids"])),
+             seed=SEED, validation_fraction=len(validation_ids)/len(original_ids),
              train_recording_ids=np.unique(metadata["recording_ids"][train_idx]),
-             val_recording_ids=np.unique(metadata["recording_ids"][val_idx]),
-             test_recording_ids=np.unique(metadata["recording_ids"][test_idx]))
+             val_recording_ids=validation_ids)
 
     train_data = make_training_data(X_train, y_train, train_contexts, mean, std, metadata, train_idx)
     train_loader = training_loader(train_data, SEED)
     print(f"Dropout: {DROPOUT}; AdamW weight decay: {WEIGHT_DECAY}; LR scheduler: {USE_LR_SCHEDULER}")
     val_loader = make_loader(X_val, y_val)
-    test_loader = make_loader(X_test, y_test)
     model = IMUCNN(X_train.shape[-1], num_classes).to(device)
     print(model)
     print(f"Trainable parameters: {sum(p.numel() for p in model.parameters() if p.requires_grad):,}")
@@ -385,16 +379,14 @@ def main():
     print(f"Restoring epoch {best_epoch} (validation loss {best_loss:.4f})")
     model.load_state_dict(best_state)
     val_loss, val_accuracy = run_epoch(model, val_loader, criterion, device)
-    test_loss, test_accuracy = run_epoch(model, test_loader, criterion, device)
     model.eval()
     with torch.no_grad():
-        test_logits = torch.cat([model(inputs.to(device)).cpu() for inputs, _ in test_loader])
-    test_predictions = test_logits.argmax(dim=1).numpy()
+        val_logits = torch.cat([model(inputs.to(device)).cpu() for inputs, _ in val_loader])
+    val_predictions = val_logits.argmax(dim=1).numpy()
     print(f"\nValidation accuracy: {val_accuracy*100:.2f}% (loss: {val_loss:.4f})")
-    print(f"Held-out test accuracy: {test_accuracy*100:.2f}% (loss: {test_loss:.4f})")
 
     confusion = np.zeros((num_classes, num_classes), dtype=np.int64)
-    np.add.at(confusion, (y_test, test_predictions), 1)
+    np.add.at(confusion, (y_val, val_predictions), 1)
     fig, ax = plt.subplots(figsize=(7, 6))
     image = ax.imshow(confusion, cmap="Blues")
     fig.colorbar(image, ax=ax, label="Recordings")
@@ -403,7 +395,7 @@ def main():
     ax.set_yticks(np.arange(num_classes))
     ax.set_yticklabels(class_names)
     ax.set(xlabel="Predicted class", ylabel="True class",
-           title=f"Held-out test confusion matrix ({VALIDATION_MODE})")
+           title=f"Validation confusion matrix ({VALIDATION_MODE})")
     threshold = confusion.max() / 2
     for row in range(num_classes):
         for column in range(num_classes):
@@ -411,7 +403,7 @@ def main():
             ax.text(column, row, str(confusion[row, column]),
                     ha="center", va="center", color=color)
     fig.tight_layout()
-    fig.savefig(results / "confusion_matrix.png", dpi=150)
+    fig.savefig(results / "validation_confusion_matrix.png", dpi=150)
     plt.close(fig)
 
     fig, axes = plt.subplots(1, 2, figsize=(10, 4))
@@ -425,6 +417,8 @@ def main():
     plt.close(fig)
 
     torch.save({"model_state_dict": best_state, "num_channels": X_train.shape[-1],
+                "model_input_channels": X_train.shape[-1] + (2 if X_train.shape[-1] == 6 else 1),
+                "magnitude_features": "squared_sum_of_standardized_axes",
                 "num_classes": num_classes, "window_size": WINDOW_SIZE,
                 "class_names": class_names, "pool_bins": POOL_BINS, "dropout": DROPOUT,
                 "sample_rate_hz": SAMPLE_RATE_HZ, "training_mode": TRAINING_MODE,

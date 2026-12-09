@@ -10,7 +10,7 @@ Zynq-7000 device support. The source of truth is `VivadoFiles/`,
 | --- | --- |
 | `VivadoFiles/` | VHDL, constraints and block-design Tcl for the FPGA design |
 | `VitisFiles/application/` | ARM application that streams IMU samples over UART |
-| `VitisFiles/hls/` | Vitis HLS cores: `imu_compensate`, `FIR_lowpass`, `IIR_lowpass`, `geometry_features`, `geometry_cnn` |
+| `VitisFiles/hls/` | Vitis HLS cores: `imu_compensate`, `FIR_lowpass`, `IIR_lowpass`, `geometry_features`, `geometry_cnn`, `direct_cnn` |
 | `scripts/`, `setup.sh`, `setup.ps1` | Rebuild the Vivado project, HLS cores and Vitis workspace |
 | `PCFiles/acquisition/` | Serial protocol decoder, recorders and viewers for IMU captures |
 | `PCFiles/dataset/` | Calibration analysis, bit-exact compensator model, training-data generation |
@@ -21,7 +21,43 @@ Zynq-7000 device support. The source of truth is `VivadoFiles/`,
 | `AnalysisResults/` | Operational calibration and the plots/tables of its analysis run |
 | `SNN/`, `CNN_direct/` | Fixed SNN training and HLS weight export, and direct-CNN training and experiments |
 
-## Setup (Linux and Windows)
+## Gesture recognition build
+
+For the integrated FPGA/DFX/GUI application on Linux, run:
+
+```bash
+./setup.sh gesture all
+```
+
+This exports the five HLS cores, creates the complete block design from Tcl,
+implements hardware, exports the matching XSA and GeoCNN partial bitstream,
+and builds the ARM firmware. Only GeoCNN is currently integrated; Direct CNN
+and SNN results remain unavailable rather than being fabricated.
+
+Use `gesture vivado` to create the block designs without implementation,
+`gesture hardware` to implement that project and export its bitstreams/XSA,
+or `gesture software` to build
+the firmware from the exported hardware. All outputs are generated, not
+tracked sources. Choose new output paths for an independent build:
+
+```bash
+INTEGRATION_BUILD_DIR="$PWD/Vivado/new_build" \
+INTEGRATION_VITIS_DIR="$PWD/Vivado/new_build_vitis" \
+./setup.sh gesture all
+```
+
+Both project paths must be fresh for an all-mode build. See
+[Gesture integration](VivadoFiles/GestureIntegration/README.md) for Tcl
+commands, the hardware interface and verification.
+
+```bash
+python3 -m pip install -r PCFiles/gui/requirements.txt
+python3 PCFiles/gui/main.py
+```
+
+Select the UART port and record, or open a saved recording.
+
+## Raw-data acquisition build (Linux and Windows)
 
 Clone the repository and run from its root:
 
@@ -92,7 +128,7 @@ $env:IMU_XSA = (Resolve-Path ".\.build\IMU_data_transmitter_wrapper.xsa").Path
 - `Vivado/IMU_data_transmitter/Vivado.xpr`: open in Vivado to edit the block designs. Setup refuses
   to run while this project folder exists; move that project to a backup first.
 - `Vivado/GestureIntegration/VivadoIntegration.xpr`: gesture inference integration project.
-- `Vivado/ip/`: shared exported HLS IP used by both Vivado projects.
+- `Vivado/ip/`: exported HLS IP for gesture integration.
 - `.build/` (or `IMU_BUILD_DIR`): HLS projects and IP (`ip/`), build logs,
   timing/utilization reports and the exported `IMU_data_transmitter_wrapper.xsa`.
 - `.build/vitis/`: Vitis workspace (platform DataFetcher, application DataTransmitter).
@@ -293,6 +329,36 @@ Out of context at 8 ns (Vivado 2025.2, xc7z020, after place and route):
 Both cores do their products on pipelined DSP48E1 multipliers that take a new product every clock: one in `geometry_cnn`,
 two in `geometry_features`. The next window arrives after about 2.5 million clocks. The cores are not part of
 `setup.sh` or the block design yet.
+
+## Direct CNN on the FPGA (HLS)
+
+`CNN_direct/` exports its selected 24:9 activation, 12:3 weight fixed-point
+model and 150 FIR validation windows under `.build/direct_cnn_hls/`. The
+exporter derives a conservative MAC accumulator width for each layer from its
+quantized weights and bias, using the full signed activation range. The
+standalone HLS core consumes one 147-sample signed-Q12 window (AX, AY, AZ,
+GX, GY, GZ) and returns a class ID. It uses the exported normalization
+constants and squared-magnitude operation; it is separate from the geometric
+CNN's Q6 trajectory pipeline.
+
+The checked-in model package is in `VitisFiles/hls/CNN_direct/model/`, so a
+clean checkout can run the HLS flow without the training dataset or checkpoint.
+To regenerate the model package from a newer checkpoint, run the exporter first:
+
+```bash
+python CNN_direct/direct_cnn_hls_export.py  # optional: regenerate weights/vectors
+IMU_BUILD_DIR="$PWD/.build" IMU_HLS_CORE=direct_cnn \
+    vitis-run --mode hls --tcl scripts/setup_hls.tcl
+```
+
+The Tcl flow uses a complete `.build/direct_cnn_hls/` export when available;
+otherwise it uses the checked-in model package.
+
+The Tcl flow runs C simulation against the exported fixed-point predictions,
+then synthesizes and exports the `direct_cnn` IP for the PYNQ-Z2. This is an
+out-of-context core only; it is not yet connected to either Vivado block design
+or the ARM application. The validation vectors establish reference agreement,
+not independent test performance or full-range behavior.
 
 ## Training data and classifier
 

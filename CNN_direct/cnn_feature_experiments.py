@@ -23,6 +23,7 @@ OUTPUT_DIR = Path(__file__).resolve().parent / "results" / "pytorch" / "feature_
 FEATURES = {
     "raw": (),
     "magnitude": ("magnitude",),
+    "squared_magnitude": ("squared_magnitude",),
     "derivative": ("derivative",),
     "magnitude_derivative": ("magnitude", "derivative"),
     "statistics": ("statistics",),
@@ -44,23 +45,21 @@ def split_recordings_for_seed(labels, recording_ids, training_only, seed):
         raise ValueError("Recording labels and metadata must be consistent across mode variants.")
 
     rng = np.random.default_rng(seed)
-    train_ids, val_ids, test_ids = [], [], []
+    train_ids, val_ids = [], []
     for label in np.unique(recording_labels):
         class_indices = np.flatnonzero(recording_labels == label)
         forced_train = class_indices[recording_training_only[class_indices]]
         eligible = class_indices[~recording_training_only[class_indices]]
-        n_val = max(1, int(round(base.VALIDATION_FRACTION * len(class_indices))))
-        n_test = max(1, int(round(base.TEST_FRACTION * len(class_indices))))
-        if len(eligible) < n_val + n_test:
-            raise ValueError(f"Class {label}: not enough eligible recordings for validation and test.")
+        n_val = max(1, int(round(base.VALIDATION_FRACTION * len(eligible))))
+        if len(eligible) < n_val:
+            raise ValueError(f"Class {label}: not enough eligible recordings for validation.")
         shuffled = rng.permutation(eligible)
         val_ids.extend(unique_ids[shuffled[:n_val]])
-        test_ids.extend(unique_ids[shuffled[n_val:n_val+n_test]])
         train_ids.extend(unique_ids[forced_train])
-        train_ids.extend(unique_ids[shuffled[n_val+n_test:]])
+        train_ids.extend(unique_ids[shuffled[n_val:]])
 
     splits = []
-    for group_ids in (train_ids, val_ids, test_ids):
+    for group_ids in (train_ids, val_ids):
         indices = np.flatnonzero(np.isin(recording_ids, group_ids))
         splits.append(rng.permutation(indices))
     return tuple(splits)
@@ -78,6 +77,9 @@ def temporal_features(inputs, feature_mode):
             channels.append(torch.linalg.vector_norm(inputs, dim=1, keepdim=True))
         else:
             raise ValueError("Magnitude features require three or six IMU channels.")
+    if "squared_magnitude" in feature_mode:
+        squared_channels = base.append_squared_magnitude(inputs)
+        channels.append(squared_channels[:, inputs.shape[1]:])
     if "derivative" in feature_mode:
         difference = inputs[:, :, 1:] - inputs[:, :, :-1]
         channels.append(torch.nn.functional.pad(difference, (1, 0)))
@@ -112,7 +114,7 @@ class FeatureCNN(nn.Module):
         super().__init__()
         self.feature_mode = feature_mode
         temporal_channels = num_channels
-        if "magnitude" in feature_mode:
+        if "magnitude" in feature_mode or "squared_magnitude" in feature_mode:
             temporal_channels += 2 if num_channels == 6 else 1
         if "derivative" in feature_mode:
             temporal_channels += num_channels
@@ -211,7 +213,7 @@ def save_confusion_matrix(confusion, class_names, output_path):
     ax.set_yticks(np.arange(len(class_names)))
     ax.set_yticklabels(class_names)
     ax.set(xlabel="Predicted class", ylabel="True class",
-           title="Feature experiment winner: held-out test")
+           title="Feature experiment confusion matrix")
     threshold = confusion.max() / 2
     for row in range(len(class_names)):
         for column in range(len(class_names)):
@@ -227,15 +229,13 @@ def write_summary(results, output_path):
     summary_fields = (
         "name", "features", "runs", "parameters_mean",
         "val_accuracy_mean", "val_accuracy_std", "val_macro_f1_mean",
-        "val_macro_f1_std", "test_accuracy_mean", "test_accuracy_std",
-        "test_macro_f1_mean", "test_macro_f1_std", "seconds_mean", "seconds_std",
+        "val_macro_f1_std", "seconds_mean", "seconds_std",
     )
     summary = []
     for name in dict.fromkeys(result["name"] for result in results):
         group = [result for result in results if result["name"] == name]
         row = {"name": name, "features": group[0]["features"], "runs": len(group)}
-        for metric in ("parameters", "val_accuracy", "val_macro_f1",
-                       "test_accuracy", "test_macro_f1", "seconds"):
+        for metric in ("parameters", "val_accuracy", "val_macro_f1", "seconds"):
             values = np.asarray([result[metric] for result in group], dtype=np.float64)
             row[f"{metric}_mean"] = float(values.mean())
             if metric != "parameters":
@@ -367,9 +367,7 @@ def main():
         print(f"Regenerated summary from {len(saved_results)} saved runs:")
         for row in summary:
             print(f"{row['name']}: val macro-F1={row['val_macro_f1_mean']:.4f} "
-                  f"+/- {row['val_macro_f1_std']:.4f}; "
-                  f"test macro-F1={row['test_macro_f1_mean']:.4f} "
-                  f"+/- {row['test_macro_f1_std']:.4f}")
+                  f"+/- {row['val_macro_f1_std']:.4f}")
         return
     if args.epochs < 1:
         parser.error("--epochs must be at least 1")
@@ -379,8 +377,7 @@ def main():
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"Device: {device}; seeds: {args.seeds}; max epochs/variant: {args.epochs}")
     print(f"Feature variants: {', '.join(args.features)}")
-    print("O/A/S runs keep the fixed original holdout across all seeds and feature variants.")
-    print("Test scores use a subdivision of the existing original holdout, not a fresh independent test.")
+    print("O/A/S runs use the full fixed original holdout for validation across all seeds and feature variants.")
 
     recordings, labels, metadata = load_data(
         mode=base.TRAINING_MODE, split=None, return_metadata=True, dataset_path=args.dataset)
@@ -389,7 +386,7 @@ def main():
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     curve_dir = OUTPUT_DIR / "training_curves"
     history_dir = OUTPUT_DIR / "training_histories"
-    confusion_dir = OUTPUT_DIR / "test_confusion_matrices"
+    confusion_dir = OUTPUT_DIR / "validation_confusion_matrices"
     curve_dir.mkdir(parents=True, exist_ok=True)
     history_dir.mkdir(parents=True, exist_ok=True)
     confusion_dir.mkdir(parents=True, exist_ok=True)
@@ -402,39 +399,32 @@ def main():
         torch.manual_seed(seed)
         if torch.cuda.is_available():
             torch.cuda.manual_seed_all(seed)
-        train_idx, val_idx, test_idx = (base.fixed_source_split(labels, metadata) if metadata["mixture"] is not None else
+        train_idx, val_idx = (base.fixed_source_split(labels, metadata) if metadata["mixture"] is not None else
             split_recordings_for_seed(labels, metadata["recording_ids"], metadata["training_only"], seed))
         val_idx = val_idx[metadata["preprocessing_modes"][val_idx] == base.VALIDATION_MODE]
-        test_idx = test_idx[metadata["preprocessing_modes"][test_idx] == base.VALIDATION_MODE]
-        for indices in (train_idx, val_idx, test_idx):
+        for indices in (train_idx, val_idx):
             if not np.array_equal(np.unique(labels[indices]), np.arange(len(class_names))):
                 raise ValueError(f"Seed {seed} produced a split missing one or more classes.")
 
         X_train, y_train, contexts = base.make_dataset(
             recordings, labels, train_idx, return_context=True)
         X_val, y_val = base.make_dataset(recordings, labels, val_idx)
-        X_test, y_test = base.make_dataset(recordings, labels, test_idx)
         mean = X_train.mean(axis=(0, 1), dtype=np.float64).astype(np.float32)
         std = X_train.std(axis=(0, 1), dtype=np.float64).astype(np.float32)
         std = np.where(std < 1e-6, 1.0, std).astype(np.float32)
         X_train = (X_train - mean) / std
         X_val = (X_val - mean) / std
-        X_test = (X_test - mean) / std
         statistics_mean, statistics_std = fit_statistics_normalization(X_train)
         train_data = base.make_training_data(X_train, y_train, contexts, mean, std, metadata, train_idx)
         val_loader = base.make_loader(X_val, y_val)
-        test_loader = base.make_loader(X_test, y_test)
-        print(f"Split windows: {len(X_train)} train, {len(X_val)} validation, "
-              f"{len(X_test)} test")
+        print(f"Split windows: {len(X_train)} train, {len(X_val)} validation")
 
         split_metadata[seed] = {
             "train_recording_ids": np.unique(metadata["recording_ids"][train_idx]),
             "val_recording_ids": np.unique(metadata["recording_ids"][val_idx]),
-            "test_recording_ids": np.unique(metadata["recording_ids"][test_idx]),
         }
         seed_results = []
         seed_checkpoints = {}
-        seed_confusions = {}
         for name in args.features:
             feature_mode = FEATURES[name]
             run_name = f"{name}_seed_{seed}"
@@ -444,29 +434,27 @@ def main():
                 len(class_names), statistics_mean, statistics_std,
                 device, args.epochs, seed)
             model = FeatureCNN(
-                X_test.shape[-1], len(class_names), feature_mode,
+                X_val.shape[-1], len(class_names), feature_mode,
                 statistics_mean, statistics_std).to(device)
             model.load_state_dict(state)
-            test_loss, test_accuracy, test_macro_f1, test_confusion = evaluate(
-                model, test_loader, nn.CrossEntropyLoss(), device, len(class_names))
+            val_loss, val_accuracy, val_macro_f1, val_confusion = evaluate(
+                model, val_loader, nn.CrossEntropyLoss(), device, len(class_names))
             result.update({
                 "seed": seed,
-                "test_loss": test_loss,
-                "test_accuracy": test_accuracy,
-                "test_macro_f1": test_macro_f1,
+                "val_loss": val_loss,
+                "val_accuracy": val_accuracy,
+                "val_macro_f1": val_macro_f1,
             })
             seed_results.append(result)
             all_results.append(result)
             seed_checkpoints[name] = state
-            seed_confusions[name] = test_confusion
             save_training_curves(
                 run_name, history, curve_dir / f"{run_name}.png")
             np.savez(history_dir / f"{run_name}.npz", **history)
             save_confusion_matrix(
-                test_confusion, class_names,
+                val_confusion, class_names,
                 confusion_dir / f"{run_name}.png")
-            print(f"  val macro-F1={result['val_macro_f1']:.4f}; "
-                  f"test macro-F1={test_macro_f1:.4f}")
+            print(f"  val macro-F1={val_macro_f1:.4f}; loss={val_loss:.4f}")
 
         seed_winner = max(seed_results, key=lambda row: (
             row["val_macro_f1"], row["val_accuracy"], -row["parameters"]))
@@ -496,12 +484,11 @@ def main():
             sample_rate_hz=base.SAMPLE_RATE_HZ,
             **split_metadata[seed])
         print(f"Seed {seed} validation-selected: {winner_name}; "
-              f"held-out test accuracy={seed_winner['test_accuracy']:.2%}")
+              f"validation accuracy={seed_winner['val_accuracy']:.2%}")
 
     fieldnames = ("seed", "name", "features", "parameters", "best_epoch",
                   "train_loss", "train_accuracy", "val_loss", "val_accuracy",
-                  "val_macro_f1", "seconds", "test_loss", "test_accuracy",
-                  "test_macro_f1")
+                  "val_macro_f1", "seconds")
     with (OUTPUT_DIR / "feature_seed_results.csv").open(
             "w", newline="", encoding="utf-8") as stream:
         writer = csv.DictWriter(stream, fieldnames=fieldnames)
@@ -511,12 +498,10 @@ def main():
 
     summary = write_summary(all_results, OUTPUT_DIR / "feature_seed_summary.csv")
 
-    print("\nRepeated-holdout summary (mean +/- standard deviation):")
+    print("\nRepeated-validation summary (mean +/- standard deviation):")
     for row in summary:
         print(f"{row['name']}: val macro-F1={row['val_macro_f1_mean']:.4f} "
-              f"+/- {row['val_macro_f1_std']:.4f}; "
-              f"test macro-F1={row['test_macro_f1_mean']:.4f} "
-              f"+/- {row['test_macro_f1_std']:.4f}")
+              f"+/- {row['val_macro_f1_std']:.4f}")
     print(f"Saved per-seed results, summary, plots, histories, checkpoints and splits to {OUTPUT_DIR}")
 
 

@@ -102,7 +102,9 @@ def vectors(dataset, calibration, out, limit, project=DEFAULT_PROJECT):
                 count += 1
             fir_nn = normalize_q12(fir, offsets, gains)
             iir_nn = normalize_q12(iir, offsets, gains)
-            dst.write(f"{pack(raw)} {valid} {retain} {pack(fir)} {pack(iir)} {pack(fir_nn)} {pack(iir_nn)}\n")
+            compensated = result[0] if result is not None else [0]*6
+            dst.write(f"{pack(raw)} {valid} {retain} {pack(fir)} {pack(iir)} "
+                      f"{pack(fir_nn)} {pack(iir_nn)} {pack(compensated)}\n")
             total += 1
     if count == 0:
         raise ValueError("Recording must extend beyond the compensation warm-up")

@@ -33,34 +33,34 @@ use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 
 entity dfx_control is
-    generic (LOAD_TIMEOUT : positive := 1250000);                 -- clocks a load may take: 10 ms at 125 MHz
+    generic (LOAD_TIMEOUT : positive := 1250000);  -- clocks a load may take: 10 ms at 125 MHz
     port (
         -- clock and reset
-        clk, rst : in std_logic;                                  -- synchronous reset, active high
+        clk, rst : in std_logic;  -- synchronous reset, active high
 
         -- from the PS and the capture chain
-        capture_rst, armed : in std_logic;                        -- capture chain was reset / the PS has armed the slot
+        capture_rst, armed : in std_logic;  -- capture chain was reset / the PS has armed the slot
 
         -- load request from the inference scheduler
-        cfg_request : in std_logic;                               -- load the network in cfg_target
-        cfg_target : in std_logic_vector(1 downto 0);             -- 00 geo, 01 direct, 10 snn
-        cfg_ready, cfg_done, cfg_error : out std_logic;           -- can take a request / load finished / halted
+        cfg_request : in std_logic;  -- load the network in cfg_target
+        cfg_target : in std_logic_vector(1 downto 0);  -- 00 geo, 01 direct, 10 snn
+        cfg_ready, cfg_done, cfg_error : out std_logic;  -- can take a request / load finished / halted
 
         -- DFX Controller
-        triggers : out std_logic_vector(2 downto 0);              -- hardware trigger per network
-        rm_decouple, rm_resetn, event_error : in std_logic;       -- controller is decoupling / partition reset (low = reset) / error event
+        triggers : out std_logic_vector(2 downto 0);  -- hardware trigger per network
+        rm_decouple, rm_resetn, event_error : in std_logic;  -- controller is decoupling / partition reset (low = reset) / error event
 
         -- reconfigurable partition
-        isolate, partition_rst : out std_logic                    -- cut the partition off from the static logic / hold it in reset
+        isolate, partition_rst : out std_logic  -- cut the partition off from the static logic / hold it in reset
     );
 end entity;
 
 architecture Behavioral of dfx_control is
     type STATE_TYPE is (DISARMED, IDLE, REQUEST_LOAD, WAIT_LOAD, COMPLETE, HALTED);
     signal current_state, next_state : STATE_TYPE := DISARMED;
-    signal target : std_logic_vector(1 downto 0);                   -- network being loaded
-    signal elapsed : natural range 0 to LOAD_TIMEOUT := 0;          -- clocks spent in REQUEST_LOAD and WAIT_LOAD
-    signal slot_ready, isolated : std_logic;                        -- the network is coupled and out of reset / the partition is cut off
+    signal target : std_logic_vector(1 downto 0);  -- network being loaded
+    signal elapsed : natural range 0 to LOAD_TIMEOUT := 0;  -- clocks spent in REQUEST_LOAD and WAIT_LOAD
+    signal slot_ready, isolated : std_logic;  -- the network is coupled and out of reset / the partition is cut off
 begin
     -- The network can be used when the controller is not decoupling it and has released its reset.
     slot_ready <= not rm_decouple and rm_resetn;
@@ -93,19 +93,19 @@ begin
     begin
         next_state <= current_state;
         case current_state is
-            when DISARMED =>                                        -- wait for the PS
+            when DISARMED =>  -- wait for the PS
                 if armed = '1' and slot_ready = '1' and capture_rst = '0' and event_error = '0' then next_state <= IDLE; end if;
-            when IDLE =>                                            -- a request is an error for target 11 or when the network is not ready
+            when IDLE =>  -- a request is an error for target 11 or when the network is not ready
                 if cfg_request = '1' then
                     if cfg_target = "11" or slot_ready = '0' then next_state <= HALTED;
                     else next_state <= REQUEST_LOAD; end if;
                 end if;
-            when REQUEST_LOAD =>                                    -- the trigger is given: wait until the controller decouples
+            when REQUEST_LOAD =>  -- the trigger is given: wait until the controller decouples
                 if rm_decouple = '1' then next_state <= WAIT_LOAD; end if;
-            when WAIT_LOAD =>                                       -- wait until the new network is coupled and out of reset
+            when WAIT_LOAD =>  -- wait until the new network is coupled and out of reset
                 if slot_ready = '1' then next_state <= COMPLETE; end if;
-            when COMPLETE => next_state <= IDLE;                    -- cfg_done is high in this state
-            when HALTED => null;                                    -- only a reset leaves this state
+            when COMPLETE => next_state <= IDLE;  -- cfg_done is high in this state
+            when HALTED => null;  -- only a reset leaves this state
         end case;
 
         -- Capture reset after arming cannot assume that GeoCNN is still loaded.
@@ -116,19 +116,9 @@ begin
         end if;
     end process next_state_logic;
 
-    -- One hardware trigger for the whole REQUEST_LOAD state, chosen by the target.
-    outputs : process(current_state, target, rst)
-    begin
-        triggers <= "000";
-        if current_state = REQUEST_LOAD and rst = '0' then
-            case target is
-                when "00" => triggers <= "001";
-                when "01" => triggers <= "010";
-                when "10" => triggers <= "100";
-                when others => null;
-            end case;
-        end if;
-    end process outputs;
+    triggers <= "001" when current_state = REQUEST_LOAD and rst = '0' and target = "00" else
+                "010" when current_state = REQUEST_LOAD and rst = '0' and target = "01" else
+                "100" when current_state = REQUEST_LOAD and rst = '0' and target = "10" else "000";
 
     -- Decouple before the hardware trigger, and keep isolated on any error.
     isolated <= '0' when (current_state = IDLE or current_state = COMPLETE) and
@@ -136,7 +126,7 @@ begin
                 else '1';
     isolate <= isolated;
     partition_rst <= isolated;
-    cfg_ready <= not isolated;                                      -- high while the network is loaded and coupled: a request can be sent
+    cfg_ready <= not isolated;  -- high while the network is loaded and coupled: a request can be sent
     cfg_done <= '1' when current_state = COMPLETE and isolated = '0' else '0';
     cfg_error <= '1' when current_state = HALTED else '0';
 end architecture Behavioral;

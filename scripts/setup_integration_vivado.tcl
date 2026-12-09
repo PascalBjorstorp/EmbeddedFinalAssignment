@@ -1,23 +1,30 @@
-# Separate static integration project. Original Vivado/ and source BDs are unchanged.
+# Create the gesture project from tracked RTL and exported HLS IP.
 set here [file dirname [file normalize [info script]]]
 set root [file dirname $here]
 set src [file join $root VivadoFiles]
 set project [file join $root Vivado GestureIntegration]
+if {[info exists ::env(INTEGRATION_BUILD_DIR)]} {
+    set project [file normalize $::env(INTEGRATION_BUILD_DIR)]
+}
 set out $project
+set ip_dir [file join $root Vivado ip]
+if {[info exists ::env(INTEGRATION_IP_DIR)]} {
+    set ip_dir [file normalize $::env(INTEGRATION_IP_DIR)]
+}
+file mkdir $out
 set build [lindex $argv 0]
-set release [version -short]
 if {[file exists [file join $project VivadoIntegration.xpr]]} {error "Integration project already exists: $project"}
 create_project VivadoIntegration $project -part xc7z020clg400-1
 set_property target_language VHDL [current_project]
 set_property PR_FLOW 1 [current_project]
 set_property XPM_LIBRARIES {XPM_CDC XPM_MEMORY XPM_FIFO} [current_project]
-set_property ip_repo_paths [list [file join $root Vivado ip]] [current_project]
+set_property ip_repo_paths [list $ip_dir] [current_project]
 update_ip_catalog
 foreach core {imu_compensate FIR_lowpass IIR_lowpass geometry_features geometry_cnn} {
     if {![llength [get_ipdefs -all xilinx.com:hls:$core:1.0]]} {error "Missing HLS IP: $core"}
 }
 foreach f {IMU_Data_fetcher/CTRL.vhd IMU_Data_fetcher/addrSM.vhd IMU_Data_fetcher/clock_div.vhd DataHandler/imu_sample_cdc.vhd} {add_files -norecurse [file join $src $f]}
-foreach f {DataHandler/filter_sync.vhd DataHandler/Decimation.vhd bramHandling/bram_writer.vhd bramHandling/bram_arbiter.vhd DataHandler/Normalization.vhd Inference/inference_scheduler.vhd Inference/network_runner.vhd NeuralNetwork/nn_interface.vhd DFX/dfx_control.vhd DFX/nn_isolation.vhd} {add_files -norecurse [file join $src $f]}
+foreach f {DataHandler/filter_sync.vhd DataHandler/Decimation.vhd bramHandling/bram_writer.vhd bramHandling/bram_arbiter.vhd DataHandler/Normalization.vhd Inference/window.vhd Inference/inference_scheduler.vhd Inference/network_runner.vhd NeuralNetwork/nn_interface.vhd DFX/dfx_control.vhd DFX/nn_isolation.vhd} {add_files -norecurse [file join $src $f]}
 # The two unused mode switches have no function in the parallel acquisition design.
 set fd [open [file join $src "PYNQ-Z2 v1.0.xdc"] r]
 set constraints [read $fd]
@@ -32,12 +39,7 @@ set_property USED_IN_SYNTHESIS false [get_files $floorplan]
 
 update_compile_order -fileset sources_1
 
-set fd [open [file join $src IMU_Data_fetcher IMU_Data_fetcher.tcl] r]
-set script [read $fd]; close $fd
-regsub -line {^set scripts_vivado_version [0-9]+\.[0-9]+} $script "set scripts_vivado_version $release" script
-eval $script
-current_bd_design IMU_Data_fetcher
-validate_bd_design; save_bd_design
+source [file join $src IMU_Data_fetcher IMU_Data_fetcher.tcl]
 
 foreach f {DataHandler/DataHandler_parallel.tcl bramHandling/bramHandling_gesture.tcl ps_side/ps_side_gesture.tcl Inference/Inference.tcl NeuralNetwork/GeoCNN.tcl DFX/DFX.tcl GestureIntegration/GestureIntegration.tcl} {
     source [file join $src $f]

@@ -1,14 +1,13 @@
 """Replay the actual exported HLS RTL and generated integration BRAM in XSim."""
 from pathlib import Path
 import argparse
-import csv
 import shutil
 import subprocess
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-from testDataHandler import DEFAULT_CAL, DEFAULT_DATA, calibration_constants, vectors, pack
-from imu_compensator import Compensator
+from testDataHandler import DEFAULT_CAL, DEFAULT_DATA, vectors
+from xml.etree import ElementTree
 
 
 def main():
@@ -20,14 +19,8 @@ def main():
     out = args.out.resolve()
     run = out / "test_pipeline"
     run.mkdir(parents=True, exist_ok=True)
-    vectors(DEFAULT_DATA, DEFAULT_CAL, run, args.samples)
-    comp = Compensator(calibration_constants(DEFAULT_CAL))
-    with DEFAULT_DATA.open() as src, (run/"pipeline_vectors.txt").open() as exp, (run/"capture_vectors.txt").open("w") as dst:
-        reader = csv.reader(src)
-        next(reader)
-        for row, expected in zip(reader, exp):
-            result = comp.sample(tuple(int(float(v)) for v in row[1:]))
-            dst.write(expected.rstrip()+" "+pack(result[0] if result is not None else [0]*6)+"\n")
+    project = out / "VivadoIntegration.xpr"
+    vectors(DEFAULT_DATA, DEFAULT_CAL, run, args.samples, project).replace(run/"capture_vectors.txt")
     bd = out / "VivadoIntegration.gen/sources_1/bd/GestureIntegration/bd"
     ip = bd / "DataHandler_parallel_inst_0/ip"
     bram_ip = bd / "bramHandling_gesture_inst_0/ip"
@@ -37,11 +30,17 @@ def main():
     for name in ("FIR", "IIR"):
         vhdl += sorted(ip.glob(f"DataHandler_parallel_inst_0_{name}_0/sim/*.vhd"))
     vhdl += [ROOT / "VivadoFiles/sim/tb_capture_pipeline.vhd"]
-    verilog = sorted((ROOT/"Vivado/ip").glob("*/hdl/verilog/*.v"))
+    repos = [Path(opt.attrib["Val"].replace("$PPRDIR", str(out)))
+             for opt in ElementTree.parse(project).iter("Option") if opt.get("Name") == "IPRepoPath"]
+    cores = [repo/core for repo in repos for core in ("imu_compensate", "FIR_lowpass", "IIR_lowpass")
+             if (repo/core/"component.xml").is_file()]
+    if len(cores) != 3:
+        raise ValueError(f"Expected three acquisition IP cores in {project}")
+    verilog = sorted(p for core in cores for p in (core/"hdl/verilog").glob("*.v"))
     verilog += sorted(bram_ip.glob("bramHandling_gesture_inst_0_ring_mem_0/sim/*.v"))
     bin_dir = args.vivado.resolve().parent
     verilog += [bin_dir.parent/"data/verilog/src/glbl.v"]
-    for p in (ROOT/"Vivado/ip").glob("*/hdl/verilog/*.dat"):
+    for p in (p for core in cores for p in (core/"hdl/verilog").glob("*.dat")):
         shutil.copyfile(p, run/p.name)
     def call(tool, *params):
         log = run / (tool+".log")

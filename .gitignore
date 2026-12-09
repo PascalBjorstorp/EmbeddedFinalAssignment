@@ -47,4 +47,15 @@ Vivado
 CNN_direct/results/
 
 
+# Generated Vitis HLS IDE workspace; checked-in sources live at its parent.
+VitisFiles/hls/CNN_direct/CNN_direct/
+VitisFiles/hls/CNN_direct/.gitignore
+VitisFiles/hls/CNN_direct/archive.zip
+
+
+
 VitisFiles/GestureIntegration/
+
+# Local Vivado/HLS diagnostics and generated logs
+/.srcs/
+/logs/

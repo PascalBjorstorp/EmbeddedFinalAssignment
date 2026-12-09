@@ -47,6 +47,8 @@ def discover(data):
             if not meta_path.is_file():
                 raise ValueError(f"Missing recording metadata: {meta_path}")
             meta = json.loads(meta_path.read_text())
+            if meta.get("test_only") or meta.get("dataset") == "independent_test":
+                raise ValueError(f"{path}: independent test capture cannot enter training export")
             if meta.get("status") != "accepted":
                 skipped.append({"recording_id": rid, "reason": "not accepted"})
                 continue

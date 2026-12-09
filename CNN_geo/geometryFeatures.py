@@ -42,3 +42,8 @@ def cnn_features(pos):
     channels.extend((np.broadcast_to(length[:,None],(len(p),16)),
                      np.broadcast_to(chord(0,15)[:,None],(len(p),16))))
     return np.stack(channels,axis=1).astype(np.float32)
+
+
+def feature_windows(q6, rates):
+    return np.concatenate([cnn_features(geometry(q6[i:i+512], rates[i:i+512]))
+                           for i in range(0, len(q6), 512)])
