@@ -17,6 +17,7 @@
 -- 
 -- Revision:
 -- Revision 0.01 - File Created
+-- Revision 0.02 - Require an explicit BRAM grant connection.
 -- Additional Comments:
 -- A sample is complete for the PS only after the count in the header has been written (state COMMIT).
 -- 
@@ -45,33 +46,37 @@ entity bram_writer is
         bram_en : out std_logic;
         bram_we : out std_logic_vector(3 downto 0);
 
-        -- optional
-        bram_grant : in std_logic := '1'  -- the arbiter lets the current write through
+        bram_grant : in std_logic  -- grant for the current write
     );
 end entity;
 
 architecture rtl of bram_writer is
-    -- Header at reset: INIT clears the count, INIT_FAULT the fault word, INIT_CAPACITY writes the capacity, INIT_FORMAT the
-    -- magic. Then every sample goes IDLE -> WRITE_SAMPLE (one word per clock) -> COMMIT (writes the new count).
     type state_type is (INIT, INIT_FAULT, INIT_CAPACITY, INIT_FORMAT, IDLE, WRITE_SAMPLE, COMMIT);
     signal state : state_type := INIT;
-    constant SLOT_BYTES : positive := 4*WORDS_PER_SAMPLE;
-    constant FIRST_SAMPLE_ADDR : unsigned(31 downto 0) := to_unsigned(BASE_ADDR+HEADER_BYTES,32);
-    constant LAST_SAMPLE_ADDR : unsigned(31 downto 0) :=
-        to_unsigned(BASE_ADDR+HEADER_BYTES+(BUFFER_SAMPLES-1)*SLOT_BYTES,32);
+    constant FIRST_WORD : natural := (BASE_ADDR+HEADER_BYTES)/4;
+    constant LAST_WORD : natural := FIRST_WORD+BUFFER_SAMPLES*WORDS_PER_SAMPLE-1;
+    constant BYTE_OFFSET : std_logic_vector(1 downto 0) :=
+        std_logic_vector(to_unsigned((BASE_ADDR+HEADER_BYTES) mod 4,2));
+    signal write_word : natural range FIRST_WORD to LAST_WORD := FIRST_WORD;
     signal sample_latched : std_logic_vector(32*WORDS_PER_SAMPLE-1 downto 0);  -- the sample being written
     signal write_count : unsigned(31 downto 0) := (others => '0');  -- samples completed so far
-    signal write_addr : unsigned(31 downto 0) := FIRST_SAMPLE_ADDR;  -- byte address of the current slot
     signal word_index : natural range 0 to WORDS_PER_SAMPLE-1 := 0;  -- word of the sample being written
 begin
+    -- Every accepted sample overwrites the payload latch before it is read.
+    process(clk)
+    begin
+        if rising_edge(clk) and state = IDLE and sample_valid = '1' then
+            sample_latched <= sample_data;
+        end if;
+    end process;
+
     -- State and counters. A state is left only when the arbiter has granted its write (bram_grant), IDLE needs no grant.
     process(clk,rst)
     begin
         if rst = '1' then
             state <= INIT;
-            sample_latched <= (others => '0');
             write_count <= (others => '0');
-            write_addr <= FIRST_SAMPLE_ADDR;
+            write_word <= FIRST_WORD;
             word_index <= 0;
         elsif rising_edge(clk) then
             if bram_grant = '1' or state = IDLE then
@@ -84,25 +89,23 @@ begin
                     when INIT_FORMAT => state <= IDLE;
                     when IDLE =>
                         if sample_valid = '1' then
-                            sample_latched <= sample_data;
                             write_count <= write_count+1;
                             word_index <= 0;
                             state <= WRITE_SAMPLE;
                         end if;
                     when WRITE_SAMPLE =>
+                        if write_word = LAST_WORD then write_word <= FIRST_WORD;
+                        else write_word <= write_word+1; end if;
                         if word_index = WORDS_PER_SAMPLE-1 then state <= COMMIT;
                         else word_index <= word_index+1; end if;
-                    when COMMIT =>  -- the sample is complete: next slot, wrap at the end
-                        if write_addr = LAST_SAMPLE_ADDR then write_addr <= FIRST_SAMPLE_ADDR;
-                        else write_addr <= write_addr+SLOT_BYTES; end if;
-                        state <= IDLE;
+                    when COMMIT => state <= IDLE;
                 end case;
             end if;
         end if;
     end process;
 
     -- BRAM write of the current state (address, data, enables). IDLE does not touch the BRAM.
-    process(state,sample_latched,write_addr,write_count,word_index)
+    process(state,sample_latched,write_word,write_count,word_index)
     begin
         bram_addr <= std_logic_vector(to_unsigned(BASE_ADDR,32));
         bram_din <= (others => '0');
@@ -118,7 +121,7 @@ begin
                 bram_addr <= std_logic_vector(to_unsigned(BASE_ADDR+8,32));
                 bram_din <= x"494D5531";  -- format magic IMU1
             when WRITE_SAMPLE =>
-                bram_addr <= std_logic_vector(write_addr+4*word_index);
+                bram_addr <= std_logic_vector(to_unsigned(write_word,30)) & BYTE_OFFSET;
                 bram_din <= sample_latched(32*word_index+31 downto 32*word_index);
             when COMMIT => bram_din <= std_logic_vector(write_count);  -- byte 0: the new count
             when IDLE =>

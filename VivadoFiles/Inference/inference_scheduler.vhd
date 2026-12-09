@@ -18,6 +18,7 @@
 -- Revision:
 -- Revision 0.01 - File Created
 -- Revision 0.02 - The windows are imu_window blocks in network_runner, no longer slots of the acquisition BRAM
+-- Revision 0.03 - GEO_TEST (Geo-only reload test) removed: every frame runs GeoCNN, direct CNN and SNN
 -- Additional Comments:
 -- The windows are held empty (window_rst) until DFX is ready. They start with the sample after the first commit seen
 -- then, so the first frame ends 147 commits after that one. Each window is read by every network of the frame and then
@@ -25,7 +26,6 @@
 -- Networks (model): 0 geo, 1 direct, 2 snn. Order geo -> direct -> snn, and snn -> direct -> geo for the next frame,
 -- so the network that is loaded at the end of a frame is the first of the next one (two loads per frame).
 -- The initial RM is GeoCNN (POR_RM 0); cfg_ready indicates that DFX is armed.
--- GEO_TEST: reload GeoCNN after each frame; unavailable network classes are 7.
 -- result_bits: bit 31 enabled and DFX ready, 30 busy, 29 fault (always 0), 28 late, 27 a frame is published,
 --   26..0 the classes, model-major (geo bits 8..0, direct 17..9, snn 26..18), filter-minor (Raw, FIR, IIR), 3 bits each.
 -- result_sequence is the index of the last sample of the published frame; result_publish is a one clock pulse.
@@ -39,7 +39,6 @@ use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 
 entity inference_scheduler is
-    generic (GEO_TEST : boolean := false);  -- Geo-only DFX test: reload Geo after each frame
     port (
         -- clock, reset, enable
         clk, rst : in std_logic;  -- synchronous reset, active high
@@ -78,7 +77,7 @@ architecture Behavioral of inference_scheduler is
                         WAIT_LOAD);  -- the DFX controller loads it
     signal state : STATE_TYPE := IDLE;
 
-    signal end_count : unsigned(31 downto 0) := (others => '0'); -- commit count of the last sample of the frame
+    signal end_count : unsigned(31 downto 0) := (others => '0'); -- commit count of the frame's last sample
     signal expected_count : unsigned(31 downto 0) := to_unsigned(1,32); -- the commit count that must come next
     signal commit_q : unsigned(31 downto 0) := (others => '0');  -- last commit count, registered
     signal commit_pending : std_logic := '0';  -- commit_valid, registered
@@ -94,8 +93,8 @@ begin
     window_rst <= not windows_on;
 
     -- Alternate Geo -> Direct -> SNN and SNN -> Direct -> Geo.
-    next_model <= 0 when GEO_TEST else 1 when model /= 1 else 2 when ascending = '1' else 0;
-    last_network <= '1' when GEO_TEST or (ascending = '1' and model = 2) or
+    next_model <= 1 when model /= 1 else 2 when ascending = '1' else 0;
+    last_network <= '1' when (ascending = '1' and model = 2) or
                              (ascending = '0' and model = 0) else '0';
 
     clocked : process(clk)
@@ -103,6 +102,8 @@ begin
     begin
         if rising_edge(clk) then
             result_publish <= '0';
+            -- A load already requested can finish during a capture reset.
+            if cfg_done = '1' then model <= next_model; end if;
             if rst = '1' then
                 state <= IDLE;
                 end_count <= (others => '0');
@@ -117,50 +118,57 @@ begin
                 commit_pending <= commit_valid;
                 if commit_valid = '1' then commit_q <= unsigned(commit_count); end if;
 
-                -- A new sample. The first one after DFX is ready releases the windows: the samples are written to the
-                -- windows a few clocks before they are committed, so the windows start with the next sample and the
-                -- first window ends WINDOW_SIZE commits after this one.
-                -- A sample that comes while a frame is being processed is late.
+                -- Windows capture samples before BRAM commits, so start with the next sample.
                 if new_commit = '1' then
                     expected_count <= commit_q+1;
-                    if windows_on = '0' and cfg_ready = '1' then
+                    if windows_on = '0' and cfg_ready = '1' and cfg_done = '0' and model /= 1 then
                         windows_on <= '1';
                         end_count <= commit_q+WINDOW_SIZE;
                     end if;
-                    if busy = '1' then late <= '1'; end if;
+                    -- Signed distance orders nearby commits across the uint32 wrap.
+                    if busy = '1' and windows_on = '1' and signed(commit_q - end_count) > 0 then
+                        late <= '1';
+                    end if;
                 end if;
 
-                -- Frame: IDLE -> START_NETWORK -> WAIT_NETWORK -> (REQUEST_LOAD -> WAIT_LOAD -> START_NETWORK) -> ... -> IDLE.
-                -- A frame starts when DFX is ready and the windows hold a new window (the windows slide on after every
-                -- frame); it chooses the order of the networks.
                 case state is
                     when IDLE =>
-                        if cfg_ready = '1' and window_ready = '1' then
-                            state <= START_NETWORK;
-                            if model = 0 then ascending <= '1'; else ascending <= '0'; end if;
+                        if cfg_ready = '1' and cfg_done = '0' then
+                            if model = 1 then
+                                -- A reset during Direct needs an endpoint RM for the next full frame.
+                                state <= REQUEST_LOAD;
+                            elsif window_ready = '1' then
+                                state <= START_NETWORK;
+                                if model = 0 then ascending <= '1'; else ascending <= '0'; end if;
+                            end if;
                         end if;
                     when START_NETWORK => state <= WAIT_NETWORK;
-                    when WAIT_NETWORK =>  -- a network is done: add its 9 classes; after the last network the frame is published
+                    when WAIT_NETWORK =>  -- add the three classes and publish after the last network
                         if run_done = '1' then
                             classes := pending_bits;
-                            if GEO_TEST then classes := (others => '1'); end if;  -- the other two networks are not there: class 7
                             classes(9*model+8 downto 9*model) := run_classes;
                             pending_bits <= classes;
                             if last_network = '1' then
                                 published_bits <= classes;
                                 result_publish <= '1';
                                 result_sequence <= std_logic_vector(end_count-1);
-                                end_count <= end_count+1;  -- the windows slide on by one sample
                                 frame_valid <= '1';
                             end if;
-                            if last_network = '1' and not GEO_TEST then state <= IDLE;
-                            else state <= REQUEST_LOAD; end if;
+                            if last_network = '1' then
+                                end_count <= end_count+1;
+                                state <= IDLE;
+                            else
+                                state <= REQUEST_LOAD;
+                            end if;
                         end if;
                     when REQUEST_LOAD => state <= WAIT_LOAD;
-                    when WAIT_LOAD =>  -- the next network is loaded
+                    when WAIT_LOAD =>
                         if cfg_done = '1' then
-                            model <= next_model;
-                            if GEO_TEST then state <= IDLE; else state <= START_NETWORK; end if;
+                            if windows_on = '0' then
+                                state <= IDLE;
+                            else
+                                state <= START_NETWORK;
+                            end if;
                         end if;
                 end case;
             end if;
@@ -173,5 +181,6 @@ begin
     -- The geo network takes the samples as they are, the other two get normalized samples.
     run_normalize <= '0' when model = 0 else '1';
     cfg_target <= std_logic_vector(to_unsigned(next_model,2));
+    -- Bits 31..27: ready, busy, fault (reserved zero), sticky late, frame valid.
     result_bits <= cfg_ready & busy & '0' & late & frame_valid & published_bits;
 end architecture Behavioral;

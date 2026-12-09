@@ -1,10 +1,9 @@
 // tb_geometry_features.cpp - C simulation testbench of the geometry features core (geometry_features.cpp)
 //
 // Slides 147-sample windows (stride 1, like imu_window) over recorded samples of each input mode and compares the 66
-// feature values of every window BIT-EXACTLY with the integer model CNN_geo/geometryCnnModel.py (`geometryCnnModel.py
-// --vectors` writes both files). Returns 0 only if every window matches.
+// feature values of every window BIT-EXACTLY with the integer model CNN_geo/geometryCnnModel.py (writes both vector files). Returns 0 only if every window matches.
 //
-//   tb_geometry_features [features_in.txt features_expected.txt]
+//   tb_geometry_features features_in.txt features_expected.txt
 //
 // features_in.txt        one line per sample "mode ax ay az gx gy gz"; the samples of one mode follow each other
 // features_expected.txt  one line per window "mode f0 .. f65", in the order of the input
@@ -23,9 +22,13 @@ static const int REPORTED_MISMATCHES = 5;         // only the first mismatching 
 
 int main(int argc, char **argv)
 {
+    if (argc != 3) {
+        std::fprintf(stderr, "Usage: %s INPUT EXPECTED\n", argv[0]);
+        return 2;
+    }
     // -------- OPEN THE INPUT AND THE EXPECTED OUTPUT --------
-    const char *input_name = argc > 2 ? argv[1] : "test_data/features_in.txt";
-    const char *expected_name = argc > 2 ? argv[2] : "test_data/features_expected.txt";
+    const char *input_name = argv[1];
+    const char *expected_name = argv[2];
     FILE *input_file = fopen(input_name, "r");
     FILE *expected_file = fopen(expected_name, "r");
     if (!input_file || !expected_file) {

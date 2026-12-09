@@ -1,7 +1,7 @@
 // C simulation testbench: replays raw samples through imu_compensate() and compares every output
 // with the bit-exact Python model (PCFiles/dataset/imu_compensator.py --vectors).
 //
-//   tb_imu_compensate [imu_comp_in.txt imu_comp_expected.txt]
+//   tb_imu_compensate imu_comp_in.txt imu_comp_expected.txt
 //
 // in : one line per sample "ax ay az gx gy gz"
 // exp: one line per sample "valid ax ay az gx gy gz gate tracking" (valid = 0 while initialising)
@@ -11,8 +11,12 @@
 void imu_compensate(ap_uint<96> data_in, ap_uint<96> &data_out, ap_uint<2> &status);
 
 int main(int argc, char **argv) {
-    const char *in_name = argc > 2 ? argv[1] : "test_data/imu_comp_in.txt";
-    const char *exp_name = argc > 2 ? argv[2] : "test_data/imu_comp_expected.txt";
+    if (argc != 3) {
+        std::fprintf(stderr, "Usage: %s INPUT EXPECTED\n", argv[0]);
+        return 2;
+    }
+    const char *in_name = argv[1];
+    const char *exp_name = argv[2];
     FILE *in = fopen(in_name, "r");
     FILE *exp = fopen(exp_name, "r");
     if (!in || !exp) {

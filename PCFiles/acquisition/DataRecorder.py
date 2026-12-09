@@ -5,11 +5,9 @@ import argparse
 import csv
 from datetime import datetime
 import json
-import math
 import os
 from pathlib import Path
 import select
-import struct
 import sys
 import termios
 import time
@@ -17,16 +15,12 @@ import tty
 
 import numpy as np
 
-from IMUProtocol import DEFAULT_BAUD as CRC_BAUD, Decoder, measure_sample_rate, open_serial
+from IMUProtocol import Decoder, measure_sample_rate, open_serial
 
 DATA_DIR = Path(__file__).resolve().parents[2] / "Data"
 TEST_DIR = DATA_DIR.parent / "TestData"
 SHAPES = {b"1": "idle", b"2": "square", b"3": "triangle", b"4": "circle", b"5": "stroke"}
 CSV_COLUMNS = ("time_s", "ax", "ay", "az", "gx", "gy", "gz")
-LEGACY_SYNC = b"\xa5"
-LEGACY_PAYLOAD = struct.Struct("<6h")
-LEGACY_PACKET_SIZE = len(LEGACY_SYNC) + LEGACY_PAYLOAD.size
-LEGACY_BAUD = 115200
 CAPTURE_SECONDS = 3.0
 PHASES = (("settle", 1), ("before", 2), ("gesture", CAPTURE_SECONDS), ("after", 1))
 
@@ -99,12 +93,8 @@ def accepted_count(folder, shape):
     return count
 
 
-def record_captures(port, keyboard, folder, rate, repetitions, *, session, crc=True, test=False):
-    # Reuse the calibration recorder's legacy alignment instead of duplicating framing.
-    if not crc:
-        from CalibrationRecorder import Stream
-        legacy = Stream(False)
-    decoder = Decoder() if crc else None
+def record_captures(port, keyboard, folder, rate, repetitions, *, session, test=False):
+    decoder = Decoder()
     phases = (("settle", 1), ("before", 4), ("gesture", CAPTURE_SECONDS), ("after", 4)) if test else PHASES
     lengths = [round(rate * seconds) for _, seconds in phases]
     shape = None
@@ -118,7 +108,7 @@ def record_captures(port, keyboard, folder, rate, repetitions, *, session, crc=T
     def begin():
         nonlocal phase, count, rows, cues, baseline, started, last_sample
         phase, count, rows, cues = 0, 0, [], []
-        baseline = counters(decoder) if crc else legacy.counters()
+        baseline = counters(decoder)
         started = last_sample = time.monotonic()
         print(f"\a[{trial+1}/{repetitions}] WAIT - hold IMU still in starting pose", flush=True)
 
@@ -145,8 +135,7 @@ def record_captures(port, keyboard, folder, rate, repetitions, *, session, crc=T
         if port not in readable:
             continue
         chunk = port.read(min(port.in_waiting or 1, 65536))
-        samples = ([f.values for f in decoder.feed(chunk) if not f.reset]
-                   if crc else list(legacy.feed(chunk)))
+        samples = [f.values for f in decoder.feed(chunk) if not f.reset]
         if samples:
             last_sample = time.monotonic()
         # One USB batch can straddle a phase boundary. All rows are retained,
@@ -171,13 +160,13 @@ def record_captures(port, keyboard, folder, rate, repetitions, *, session, crc=T
                 cues.append(("after", len(rows), len(rows)+lengths[3], time.monotonic()-started))
                 print("\aWAIT - stop and hold still", flush=True)
             else:
-                current = counters(decoder) if crc else legacy.counters()
+                current = counters(decoder)
                 issue = ("Stream continuity error." if current != baseline else
                          quality(rows, rate, time.monotonic()-started, shape))
                 if issue:
                     print(f"Rejected: {issue} Repeating {trial+1}/{repetitions}.", flush=True)
                 else:
-                    save_capture(folder, shape, rows, rate, cues, trial+1, "crc" if crc else "legacy", session, test=test, warning=issue)
+                    save_capture(folder, shape, rows, rate, cues, trial+1, "crc", session, test=test, warning=issue)
                     trial += 1
                 if trial == repetitions:
                     print(f"Batch complete: {repetitions} {shape} recordings. Choose next shape.", flush=True)
@@ -249,12 +238,6 @@ def record_fpga_tests(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", default="/dev/ttyUSB1")
-    protocol = parser.add_mutually_exclusive_group()
-    protocol.add_argument("--crc", dest="crc", action="store_true", help="CRC firmware (default)")
-    protocol.add_argument("--legacy", dest="crc", action="store_false", help="Old 13-byte firmware")
-    parser.set_defaults(crc=True)
-    parser.add_argument("--baud", type=int)
-    parser.add_argument("--sample-rate", type=float, help="Override measured sample rate in Hz")
     parser.add_argument("--test", action="store_true", help="Independent test set, never saved in Data/")
     parser.add_argument("--fpga", action="store_true", help="With --test, capture live integrated FPGA samples and predictions")
     parser.add_argument("--repetitions", type=int, help="Target per class (default: 100 test, 200 training)")
@@ -264,26 +247,16 @@ def main():
         args.repetitions = 100 if args.test else 200
     if args.fpga and not args.test:
         parser.error("--fpga requires --test")
-    if args.test and not args.crc:
-        parser.error("Independent testing requires CRC-verified capture")
-    if args.baud is None:
-        args.baud = CRC_BAUD if args.crc else LEGACY_BAUD
-    if args.repetitions < 1 or args.baud <= 0 or (args.sample_rate is not None and
-        (not math.isfinite(args.sample_rate) or not 740 <= args.sample_rate <= 850)):
-        parser.error("Use positive repetitions/baud and a sample rate between 740 and 850 Hz.")
+    if args.repetitions < 1:
+        parser.error("Use positive repetitions.")
     if Path(args.session).name != args.session or args.session in ("", ".", ".."):
         parser.error("Session must be a folder name.")
     if args.fpga:
-        if args.baud != CRC_BAUD or args.sample_rate is not None:
-            parser.error("Integrated capture measures its own rate and uses 4 Mbaud")
         return record_fpga_tests(args)
     import serial
     try:
-        with open_serial(serial, args) as port:
-            measured = measure_sample_rate(port) if args.crc else None
-            if measured is not None and args.sample_rate is not None and abs(args.sample_rate/measured-1) > .02:
-                raise ValueError("Requested rate differs from measured rate by more than 2%.")
-            rate = args.sample_rate or measured or 783.645
+        with open_serial(serial, args.port) as port:
+            rate = measure_sample_rate(port)
             if not 740 <= rate <= 850:
                 raise ValueError(f"Unexpected sample rate: {rate:.2f} Hz.")
             folder = TEST_DIR / "raw" if args.test else DATA_DIR
@@ -297,7 +270,7 @@ def main():
                 for name in SHAPES.values():
                     print(f"{name}: {accepted_count(folder, name)}/{args.repetitions}")
                 print("1 idle | 2 square | 3 triangle | 4 circle | 5 stroke | Esc cancel batch | q quit", flush=True)
-                record_captures(port, keyboard, folder, rate, args.repetitions, session=args.session, crc=args.crc, test=args.test)
+                record_captures(port, keyboard, folder, rate, args.repetitions, session=args.session, test=args.test)
             finally:
                 if settings is not None:
                     termios.tcsetattr(keyboard, termios.TCSADRAIN, settings)

@@ -11,8 +11,10 @@ import sys
 import time
 
 import numpy as np
-from DataRecorder import CSV_COLUMNS, LEGACY_BAUD, LEGACY_PACKET_SIZE, LEGACY_PAYLOAD
+from DataRecorder import CSV_COLUMNS
 from IMUProtocol import DEFAULT_BAUD, Decoder, open_serial
+
+EXPECTED_RATE = 783                     # Hz, the effective rate of the 833 Hz ODR setting
 
 ROOT = Path(__file__).resolve().parents[2] / "Data" / "calibration"
 G_PER_COUNT = 0.000122
@@ -75,53 +77,21 @@ def plan(args):
 
 
 class Stream:
-    """Keep the original protocol; establish legacy alignment across 3 sync bytes."""
-    def __init__(self, crc):
-        self.crc = crc
-        self.decoder = Decoder() if crc else None
-        self.buf = bytearray()
-        self.locked = False
-        self.resyncs = 0
+    """CRC-checked samples with the sequence of the last one and the stream fault counters."""
+    def __init__(self):
+        self.decoder = Decoder()
         self.last_seq = None
 
     def counters(self):
-        if self.crc:
-            d = self.decoder
-            return dict(crc_errors=d.crc_errors, missing=d.missing,
-                        duplicates=d.duplicates, resets=d.resets,
-                        discarded_bytes=d.discarded_bytes)
-        return dict(resyncs=self.resyncs)
+        d = self.decoder
+        return dict(crc_errors=d.crc_errors, missing=d.missing, duplicates=d.duplicates, resets=d.resets,
+                    discarded_bytes=d.discarded_bytes)
 
     def feed(self, chunk):
-        if self.crc:
-            for f in self.decoder.feed(chunk):
-                if not f.reset:
-                    self.last_seq = f.sequence
-                    yield f.values
-            return
-        self.buf.extend(chunk)
-        n = LEGACY_PACKET_SIZE
-        while len(self.buf) >= n + 1:
-            if not self.locked:
-                if len(self.buf) < 2*n + 1:
-                    break
-                j = next((i for i in range(len(self.buf)-2*n)
-                          if self.buf[i] == self.buf[i+n] == self.buf[i+2*n] == 0xA5), None)
-                if j is None:
-                    del self.buf[:-2*n]
-                    break
-                del self.buf[:j]
-                self.locked = True
-            if len(self.buf) < n+1:
-                break
-            if self.buf[0] != 0xA5 or self.buf[n] != 0xA5:
-                self.locked = False
-                self.resyncs += 1
-                del self.buf[0]
-                continue
-            values = LEGACY_PAYLOAD.unpack_from(self.buf, 1)
-            del self.buf[:n]
-            yield values
+        for f in self.decoder.feed(chunk):
+            if not f.reset:
+                self.last_seq = f.sequence
+                yield f.values
 
 
 def read_batch(port, stream, deadline):
@@ -135,14 +105,14 @@ def read_batch(port, stream, deadline):
 
 def collect(port, task, args):
     port.reset_input_buffer()
-    stream = Stream(args.crc)
+    stream = Stream()
     print("Prepare: 3 seconds. Keep the IMU in the starting pose.", flush=True)
     ready = time.monotonic() + 3
     warm_count = 0
     while time.monotonic() < ready:
         _, values = read_batch(port, stream, ready)
         warm_count += len(values)
-    if warm_count < args.expected_rate * 1.5:
+    if warm_count < EXPECTED_RATE * 1.5:
         raise ValueError(f"Only {warm_count} samples during preparation. "
                          "Check firmware, serial settings and IMU streaming.")
     start_counters = stream.counters()
@@ -189,20 +159,18 @@ def quality(rows, cues, errors, task, args):
     count_rate = len(rows)/total
     near_rail = float(np.mean(np.abs(x)>=32700))
     repeated = float(np.mean(np.all(np.diff(x,axis=0)==0,axis=1)))
-    if not np.isfinite(rate) or abs(rate/args.expected_rate-1)>.10:
-        issues.append(f"Unexpected effective rate {rate:.1f} Hz (expected {args.expected_rate:g}).")
-    if abs(count_rate/args.expected_rate-1)>.10:
+    if not np.isfinite(rate) or abs(rate/EXPECTED_RATE-1)>.10:
+        issues.append(f"Unexpected effective rate {rate:.1f} Hz (expected {EXPECTED_RATE:g}).")
+    if abs(count_rate/EXPECTED_RATE-1)>.10:
         issues.append(f"Sample count rate {count_rate:.1f} Hz is inconsistent.")
     if any(errors.values()):
         issues.append(f"Stream framing/continuity faults: {errors}")
     if near_rail > .001:
         issues.append("More than 0.1% of axis values are near saturation.")
-    if repeated > .10 and not args.crc:
-        issues.append("More than 10% identical adjacent six-axis rows.")
     stats = dict(samples=len(rows), host_rate_hz=rate if np.isfinite(rate) else None,
                  count_rate_hz=count_rate, near_rail_fraction=near_rail,
                  repeated_fraction=repeated, host_batch_max_gap_s=float(np.max(np.diff(t))),
-                 stream_errors=errors, sequence_verified=args.crc and not any(errors.values()),
+                 stream_errors=errors, sequence_verified=not any(errors.values()),
                  mean_raw=x.mean(0).tolist(), std_raw=x.std(0).tolist())
     for p in cues:
         lo, hi = np.searchsorted(t, [p["cue_time_s"], p["end_time_s"]])
@@ -256,11 +224,11 @@ def save_attempt(session, task, rows, cues, stats, errors, issues, warnings, sta
         task=task, status=status, recorded_at=datetime.now().isoformat(),
         csv=csv_path.name, quality=stats, issues=issues, warnings=warnings, phases=cues,
         sequence_before_capture=seq[0], sequence_last=seq[1], stream_errors=errors,
-        protocol="crc" if args.crc else "legacy", baud=args.baud,
+        protocol="crc", baud=DEFAULT_BAUD,
         timestamp="Host monotonic batch arrival, relative seconds; not hardware sample time",
         phase_rows="Zero-based, end exclusive; approximate host-cue alignment",
         units="Raw signed int16 counts", nominal_odr_hz=833,
-        expected_effective_rate_hz=args.expected_rate,
+        expected_effective_rate_hz=EXPECTED_RATE,
         accel_g_per_count=G_PER_COUNT, gyro_dps_per_count=DPS_PER_COUNT))
     print(f"Saved {status}: {csv_path}",flush=True)
 
@@ -280,12 +248,6 @@ def completed(session):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port",default="/dev/ttyUSB1")
-    protocol=parser.add_mutually_exclusive_group()
-    protocol.add_argument("--crc",dest="crc",action="store_true",help="19-byte CRC firmware (default)")
-    protocol.add_argument("--legacy",dest="crc",action="store_false",help="13-byte legacy firmware")
-    parser.set_defaults(crc=True)
-    parser.add_argument("--baud",type=int)
-    parser.add_argument("--expected-rate",type=float,default=783)
     parser.add_argument("--output",type=Path,default=ROOT)
     parser.add_argument("--resume",type=Path,help="Existing session directory; continue unfinished tasks")
     parser.add_argument("--stages",nargs="+",choices=STAGES,default=list(STAGES))
@@ -297,18 +259,14 @@ def main():
     parser.add_argument("--gestures-per-block",type=int,default=3)
     parser.add_argument("--list",action="store_true",help="Print the plan without opening UART")
     args=parser.parse_args()
-    if args.baud is None:
-        args.baud=DEFAULT_BAUD if args.crc else LEGACY_BAUD
-    if args.baud<=0 or not np.isfinite(args.expected_rate) or args.expected_rate<=0:
-        parser.error("Baud and expected rate must be positive.")
     if min(args.pose_reps,args.table_reps,args.hand_reps,args.rotation_reps,args.gesture_reps)<0 or args.gestures_per_block<1:
         parser.error("Repetitions must be nonnegative and gestures per block positive.")
     if args.resume:
         session=args.resume.resolve()
         manifest=json.loads((session/"session.json").read_text())
         tasks=manifest["tasks"]
-        if (args.crc,args.baud,args.expected_rate)!=(manifest["crc"],manifest["baud"],manifest["expected_rate"]):
-            parser.error("Resume with the original protocol, baud and expected rate.")
+        if (manifest["crc"],manifest["baud"],manifest["expected_rate"])!=(True,DEFAULT_BAUD,EXPECTED_RATE):
+            parser.error("This session was recorded with another protocol, baud or rate.")
         done=completed(session)
     else:
         tasks=plan(args)
@@ -329,9 +287,9 @@ def main():
     if not args.resume:
         session.mkdir(parents=True,exist_ok=False)
         write_json(session/"session.json",dict(version=1,created_at=datetime.now().isoformat(),
-                   crc=args.crc,baud=args.baud,expected_rate=args.expected_rate,tasks=tasks))
+                   crc=True,baud=DEFAULT_BAUD,expected_rate=EXPECTED_RATE,tasks=tasks))
     print(f"Session: {session}\nResume: python3 PCFiles/acquisition/CalibrationRecorder.py --resume {shlex.quote(str(session))}"
-          + (" --crc" if args.crc else " --legacy")+f" --port {shlex.quote(args.port)} --baud {args.baud} --expected-rate {args.expected_rate:g}")
+          + f" --port {shlex.quote(args.port)}")
     for task in pending:
         while True:
             print(f"\n[{len(done)+1}/{len(tasks)}] {task['id']} | {task['setup']}")
@@ -342,7 +300,7 @@ def main():
             try:
                 # Open a fresh UART connection on every attempt. A USB
                 # disconnect invalidates only this attempt, not the session.
-                with open_serial(serial,args) as port:
+                with open_serial(serial,args.port) as port:
                     rows,cues,errors,seq0,seq1=collect(port,task,args)
             except OSError as exc:
                 print(f"UART interrupted: {exc}. Incomplete capture discarded.")

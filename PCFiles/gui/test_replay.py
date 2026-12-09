@@ -6,38 +6,47 @@ from pathlib import Path
 import tempfile
 import time
 import numpy as np
-from recording import (Recording, CLASSES, ROOT, agreed_events, discover_recordings, load_recording,
+from recording import (Recording, CLASSES, discover_recordings, load_recording,
                        confirm, confirm_all, project)
 
 
 def stream_checks(collect=None):
-    """collect_recording on synthetic UART batches: the rate comes from the ends of batches, so a first batch that holds
-    30 samples is no problem, and a fault at a sample after the capture is ignored while one inside it is not."""
+    """Check batch-based timing, endpoint trimming and fault handling."""
     from stream import SAMPLE, RESULT, FAULT, collect_recording
     from recording import HISTORY
     collect = collect or collect_recording
     rate, count = 49.0, 98
     zero = np.zeros(18, dtype=np.int16)
 
-    def batches(first_size, late_fault, early_fault=False):
-        total, index = HISTORY+count, 0
+    def batches(first_size, late_fault, early_fault=False, *, overshoot=0, second_size=1):
+        end = HISTORY+count
+        total, index = end+overshoot, 0
         while index < total:
-            last = min(total, index+(first_size if index == 0 else 1))
+            size = first_size if index == 0 else second_size if index == first_size else 1
+            last = min(total, index+size)
             frames = []
             for j in range(index, last):
-                frames.append((SAMPLE, 1000+j, (0, zero)))
+                frames.append((SAMPLE, 1000+j, (0, zero+j)))
                 if j >= HISTORY:
-                    frames.append((RESULT, 1000+j, ([1]*9, 0)))
+                    frames.append((RESULT, 1000+j, ([1]*9, 6 if j >= end else 0)))
+                if late_fault and j == end:
+                    frames.append((FAULT, 1000+end, 0xE))
             if early_fault and index == 60:
                 frames.append((FAULT, 1000+index, 0xE))
-            if late_fault and last == total:
-                frames.append((FAULT, 1000+total, 0xE))
-            yield last/rate, frames                      # a batch arrives when its last sample has been produced
+            if late_fault and last == end == total:
+                frames.append((FAULT, 1000+end, 0xE))
+            yield last/rate, frames
             index = last
 
     for first_size in (1, 30):
         r = collect(batches(first_size, late_fault=True), count/rate, "synthetic")
         assert abs(r.rate-rate) < .5 and len(r.predictions) == count, (first_size, r.rate)
+    for first_size in (30, HISTORY+count+1):
+        oversized = batches(first_size, late_fault=True, second_size=300, overshoot=80)
+        r = collect(oversized, count/rate, "synthetic")
+        np.testing.assert_array_equal(r.samples[:, 0, 0], np.arange(HISTORY+count))
+        assert r.predictions.shape == (count, 3, 3) and np.all(r.predictions == 1)
+        assert not r.metadata["deadline_missed"]
     try:
         collect(batches(1, late_fault=False, early_fault=True), count/rate, "synthetic")
         raise AssertionError("a fault inside the capture must be rejected")
@@ -83,8 +92,8 @@ def main():
     # different confirmed class must create another event.
     seq = [3]*2+[-1]+[3]*3+[0]*3+[3]*3
     confirmed, events = confirm(seq, [3]*5)
-    assert events == [(5,3,3),(8,0,6),(11,3,9)]
-    assert np.all(confirmed[:5] == -1)
+    assert events == [(3,3,5),(6,0,8),(9,3,11)]       # dated back to the start of each run
+    assert np.all(confirmed[:3] == -1) and np.all(confirmed[3:6] == 3) and np.all(confirmed[6:9] == 0)
 
     with tempfile.TemporaryDirectory() as d:
         path = Path(d)/"replay.npz"
@@ -115,19 +124,22 @@ def main():
     confirmed, events = confirm_all(window.recording, window.thresholds)
     for mode in range(3):
         window.ref_mode.setCurrentIndex(mode)
-        assert window.events == agreed_events(window.recording, confirmed, events, 0, mode)
-        for (index, cls, _), (original_index, _, _) in zip(window.events, events[0,mode]):
-            assert index >= original_index and (index == original_index or all(confirmed[index,0,m] == cls for m in range(3)))   # later: every mode has confirmed it
+        assert window.events == events[0, mode]
+        for index, cls, confirmed_at in window.events:
+            assert confirmed_at - index + 1 == window.thresholds[0, cls]
+            assert np.all(confirmed[index:confirmed_at+1, 0, mode] == cls)
     assert not window.ref_net.model().item(1).isEnabled()
     assert not window.ref_net.model().item(2).isEnabled()
     window.ref_mode.setCurrentIndex(1)
     assert window.table.item(1,0).text() == "—"
-    # Every valid instantaneous prediction remains visible while confirmation is pending.
+    # A confirmed class is dated back to the start of its run; a prediction outside any confirmed run stays visible
+    # as pending (" ·").
     window.select_window(0)
     assert window.current_window == 0
     for mode in range(3):
-        value = window.recording.predictions[0,0,mode]
-        assert window.table.item(0,mode).text() == CLASSES[value].title()+" ·"
+        value, confirmed_value = window.recording.predictions[0,0,mode], window.confirmed[0,0,mode]
+        expected = CLASSES[confirmed_value].title() if confirmed_value != -1 else CLASSES[value].title()+" ·"
+        assert window.table.item(0,mode).text() == expected
     window.prediction_view.setCurrentIndex(1)
     for mode in range(3):
         assert window.table.item(0,mode).text() == CLASSES[window.recording.predictions[0,0,mode]].title()

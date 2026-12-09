@@ -6,16 +6,14 @@ import json
 import sys
 
 import numpy as np
-from scipy import signal
 
 ROOT = Path(__file__).resolve().parents[2]
 for folder in (ROOT / "CNN_geo", ROOT / "PCFiles/dataset"):
     sys.path.insert(0, str(folder))
 from geometryFeatures import geometry, cnn_features
 from geometryCnnModel import float_activations
-from imu_compensator import Compensator
-from testDataHandler import DEFAULT_CAL, calibration_constants, coefficients
-from prepareDataset import quantize
+from testDataHandler import DEFAULT_CAL
+from prepareDataset import preprocess_streams, preprocessing_constants, read_adc_rows
 from imu_hardware_settings import hardware_settings, normalize_q12
 
 NETWORKS = ("Geometric CNN", "Direct CNN", "SNN")
@@ -118,46 +116,22 @@ def read_csv(path, progress=lambda *_: None):
     with path.open() as file:
         if file.readline().strip().lower() != "time_s,ax,ay,az,gx,gy,gz":
             raise ValueError("Expected original IMU CSV (time_s,ax,ay,az,gx,gy,gz)")
-        rows = np.loadtxt(file, delimiter=",", ndmin=2)
-    if (rows.shape[1] != 7 or not np.isfinite(rows).all() or np.any(np.diff(rows[:, 0]) < 0)
-            or np.any(rows[:, 1:] != np.rint(rows[:, 1:])) or np.any(np.abs(rows[:, 1:]) > 32768)
-            or np.any(rows[:, 1:] > 32767)):
-        raise ValueError("Invalid raw sample data")
+        rows = read_adc_rows(file, batch_timestamps=True)
     expected = quality.get("samples", meta.get("samples", len(rows)))
     if len(rows) != expected:
         raise ValueError("CSV sample count differs from recording metadata")
-    # Calibration CSV timestamps are USB batch arrival times, not sample times.
-    # The acquisition metadata verifies sequence continuity; use row index / measured rate.
-    if np.any(np.diff(rows[:, 0]) == 0) and not quality.get("sequence_verified", False):
-        raise ValueError("Batch timestamps without verified sample sequence")
-    if not quality.get("sequence_verified", False) and np.max(np.diff(rows[:, 0]), initial=0) > 2.5/fs:
-        raise ValueError("Unverified source timestamps contain a gap")
+    # Verified USB batch timestamps can repeat or arrive with gaps.
+    if not quality.get("sequence_verified", False):
+        steps = np.diff(rows[:, 0])
+        if np.any(steps == 0):
+            raise ValueError("Batch timestamps without verified sample sequence")
+        if np.max(steps, initial=0) > 2.5/fs:
+            raise ValueError("Unverified source timestamps contain a gap")
     decimation, window, mu, gain = hardware_settings()
     if window != WINDOW:
         raise ValueError("Hardware window differs from GUI contract")
-    c = calibration_constants(DEFAULT_CAL)
-    comp = Compensator(c)
-    progress("Compensating recorded IMU", 5)
-    valid = []
-    for i, row in enumerate(rows[:, 1:].astype(np.int16)):
-        result = comp.sample(tuple(map(int, row)))
-        if result is not None:
-            valid.append(result[0])
-        if i % 2048 == 0:
-            progress("Compensating recorded IMU", 5 + int(40*i/len(rows)))
-    x = np.asarray(valid, dtype=np.float64)
-    if x.shape != (len(rows)-c["N0"], 6):
-        raise ValueError("Unexpected compensation warm-up or insufficient data")
-    progress("Filtering and decimating", 48)
-    b = np.asarray(coefficients("FIR_coefficients.h", "B"))
-    num = np.asarray(coefficients("IIR_coefficients.h", "NUM")).reshape(-1, 3)
-    den = np.asarray(coefficients("IIR_coefficients.h", "DEN")).reshape(-1, 3)
-    fir = signal.lfilter(b, [1.0], x, axis=0)
-    iir = x
-    for i in range(1, len(num)-1, 2):
-        iir = signal.lfilter(num[i], den[i], iir*num[i-1, 0], axis=0)
-    iir = iir*num[-1, 0]
-    samples = np.stack([quantize(v)[::decimation] for v in (x, fir, iir)], axis=1)
+    c, b, num, den = preprocessing_constants(DEFAULT_CAL)
+    samples = np.stack(preprocess_streams(rows[:, 1:], c, b, num, den, decimation, progress=progress), axis=1)
     if len(samples) < WINDOW:
         raise ValueError("Not enough real samples after compensation warm-up for a complete window")
     rate = fs/decimation
@@ -219,7 +193,9 @@ def load_recording(path, progress=lambda *_: None):
 
 
 def confirm(predictions, thresholds):
-    """Return confirmed sequence and (confirmation index, class, run start)."""
+    """Confirm a class after thresholds[class] equal consecutive predictions. The class then holds from the first
+    prediction of that run on (it is dated back), until another class is confirmed. Returns the confirmed sequence and
+    the events (run start, class, index where it was confirmed)."""
     state = candidate = UNKNOWN
     count = 0
     out = np.full(len(predictions), UNKNOWN, dtype=np.int8)
@@ -234,7 +210,8 @@ def confirm(predictions, thresholds):
         candidate = p
         if count >= thresholds[p] and p != state:
             state = p
-            events.append((i, p, i-count+1))
+            out[i-count+1:i] = p
+            events.append((i-count+1, p, i))
         out[i] = state
     return out, events
 
@@ -246,18 +223,6 @@ def confirm_all(recording, thresholds):
         for mode in range(3):
             result[:, net, mode], events[net, mode] = confirm(recording.predictions[:, net, mode], thresholds[net])
     return result, events
-
-
-def agreed_events(recording, confirmed, events, net, mode):
-    """Move each reference event to the first agreement across available filters."""
-    modes = [m for m in range(confirmed.shape[2]) if np.any(recording.predictions[:, net, m] != UNKNOWN)]
-    own = events[net, mode]
-    result = []
-    for k, (index, cls, start) in enumerate(own):
-        end = own[k+1][0] if k+1 < len(own) else len(confirmed)        # the class stays confirmed until the next event
-        same = np.all(confirmed[index:end, net, modes] == cls, axis=1)
-        result.append((index+int(np.argmax(same)) if same.any() else index, cls, start))
-    return result
 
 
 def project(recording, index, mode):

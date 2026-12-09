@@ -15,6 +15,7 @@
 -- 
 -- Revision:
 -- Revision 0.01 - File Created
+-- Revision 0.02 - Pin the deployed offsets and gains in the architecture
 -- Additional Comments:
 -- Word layout (input and output): 16 bit per channel, gx in the low bits, then gy, gz, ax, ay, az.
 -- Pipeline: subtract mean (Q6) -> multiply by gain (Q20, gives Q26) -> round to Q12 -> saturate.
@@ -30,14 +31,6 @@ use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 
 entity normalizer is
-    generic (
-        -- Q6 means from the recorded, decimated FIR stream. The Q20 gains
-        -- keep the measured FIR and IIR peaks within +/-6 in Q12 output units.
-        MU_AX : integer := -2; MU_AY : integer := -12; MU_AZ : integer := 0;  -- accelerometer means (Q6)
-        MU_GX : integer := 6; MU_GY : integer := 15; MU_GZ : integer := 3;  -- gyroscope means (Q6)
-        K_AX : positive := 277691; K_AY : positive := 583555; K_AZ : positive := 298925;  -- accelerometer gains (Q20)
-        K_GX : positive := 24474; K_GY : positive := 25947; K_GZ : positive := 21793  -- gyroscope gains (Q20)
-    );
     port (
         -- clock and reset
         clk        : in  std_logic;
@@ -54,6 +47,20 @@ entity normalizer is
 end normalizer;
 
 architecture Behavioral of normalizer is
+    -- Q6 offsets and Q20 gains from the decimated FIR reference.
+    constant MU_AX : integer := -2;
+    constant MU_AY : integer := -12;
+    constant MU_AZ : integer := 0;
+    constant MU_GX : integer := 6;
+    constant MU_GY : integer := 15;
+    constant MU_GZ : integer := 3;
+    constant K_AX : positive := 277691;
+    constant K_AY : positive := 583555;
+    constant K_AZ : positive := 298925;
+    constant K_GX : positive := 24474;
+    constant K_GY : positive := 25947;
+    constant K_GZ : positive := 21793;
+
     type offset_rom is array (0 to 5) of signed(16 downto 0);
     type gain_rom is array (0 to 5) of signed(24 downto 0);
     -- Per channel constants in the order of the data word: gx, gy, gz, ax, ay, az.

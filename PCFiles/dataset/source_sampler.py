@@ -11,7 +11,7 @@ class SourceBatchSampler:
     Small batches need not contain all sources, but long-run proportions match
     the requested fractions to within rounding of a few examples.
     """
-    def __init__(self, sources, fractions, batch_size, steps, seed, weights=None, labels=None):
+    def __init__(self, sources, fractions, batch_size, steps, seed, *, weights, labels=None):
         self.fractions=np.asarray([fractions.get(c,0.) for c in CATEGORIES],dtype=float)
         if set(fractions)-set(CATEGORIES) or not np.isfinite(self.fractions).all() or np.any(self.fractions<0) or not np.isclose(self.fractions.sum(),1):
             raise ValueError("O/A/S fractions must be nonnegative and sum to one")
@@ -23,7 +23,7 @@ class SourceBatchSampler:
         self.pools=[torch.from_numpy(np.flatnonzero(sources==c)) for c in CATEGORIES]
         if any(f>0 and not len(p) for f,p in zip(self.fractions,self.pools)):
             raise ValueError("Requested training source is empty")
-        weights=np.ones(len(sources),dtype=float) if weights is None else np.asarray(weights,dtype=float)
+        weights=np.asarray(weights,dtype=float)
         if weights.shape!=sources.shape or not np.isfinite(weights).all() or np.any(weights<0):
             raise ValueError("Invalid sampling weights")
         self.weights=[torch.as_tensor(weights[p.numpy()],dtype=torch.float64) for p in self.pools]

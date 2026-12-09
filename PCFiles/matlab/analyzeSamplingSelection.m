@@ -1,19 +1,13 @@
 %% A7 | Why 833 Hz high-performance was selected
 % Run from anywhere inside the repository. No additional toolbox required.
-% Historical long idle recordings: Data/idle_hand (formerly Data/idle).
+% Historical long idle recordings: Data/idleStationaryTest.
 % These figures document the decision, not a proof of optimal classification.
 clearvars; close all; clc;
 
 %% Settings
-projectRoot = pwd;
-while ~isfolder(fullfile(projectRoot,'Data')) && ~strcmp(projectRoot,fileparts(projectRoot)), projectRoot=fileparts(projectRoot); end
-if ~isfolder(fullfile(projectRoot,'Data'))
-    projectRoot = '/home/pascal/Embedded/EmbeddedFinalAssignment';
-end
-dataDir = fullfile(projectRoot,'Data','idle_hand');
-if ~isfolder(dataDir), dataDir=fullfile(projectRoot,'Data','idleStationaryTest'); end
+projectRoot = fileparts(fileparts(fileparts(mfilename('fullpath'))));
+dataDir = fullfile(projectRoot,'Data','idleStationaryTest');
 outputDir = fullfile(projectRoot,'PCFiles','matlab','sampling_selection');
-saveTables = true; saveFigures = false;
 commonBand = [0 20]; % comparison bandwidth, NOT final filter specification
 accel_mg_per_LSB = 0.122; gyro_dps_per_LSB = 0.00875; g0 = 9.80665;
 scale = [repmat(accel_mg_per_LSB*g0/1000,1,3),repmat(gyro_dps_per_LSB,1,3)];
@@ -73,8 +67,7 @@ fprintf('Payload excludes UART framing, headers, IDs, CRC, etc.\n');
 fprintf('ID checks cannot exclude losses before ID assignment.\n');
 
 %% Figure 1 | Acquisition validation
-figs=gobjects(2,1);
-figs(1)=figure('Name','Sampling validation','Color','w','Position',[70 70 1250 700]);
+figure('Name','Sampling validation','Color','w','Position',[70 70 1250 700]);
 tiledlayout(2,2,'TileSpacing','compact','Padding','compact');
 nexttile; bar([S.NominalHz,S.PCReceiveHz]); grid on; ylabel('Rate (Hz)');
 legend('Nominal','PC reception','Location','northwest'); title('Configured versus measured ODR'); ticks(labels);
@@ -88,7 +81,7 @@ sgtitle('Acquisition validation | stationary recordings');
 
 %% Figure 2 | Why high-rate acquisition is acceptable
 % Compare the same physical bandwidth, rather than total unfiltered noise.
-figs(2)=figure('Name','Sampling selection','Color','w','Position',[100 100 1200 650]);
+figure('Name','Sampling selection','Color','w','Position',[100 100 1200 650]);
 tiledlayout(2,2,'TileSpacing','compact','Padding','compact');
 nexttile; bar([S.AccelFullSD_mps2,S.AccelBandRMS_mps2]); grid on; ticks(labels);
 ylabel('Noise (m/s^2)'); title('Accelerometer | mean axis RMS/SD');
@@ -101,13 +94,8 @@ nexttile; bar(S.RawPayload_Bps(hp)/1000); grid on; ticks(labels(hp)); ylabel('Pa
 sgtitle('833 Hz HP trade-off | similar in-band noise, larger data volume');
 
 %% Export
-if saveTables || saveFigures
-    if ~isfolder(outputDir), mkdir(outputDir); end
-end
-if saveTables, writetable(S,fullfile(outputDir,'sampling_summary.csv')); end
-if saveFigures
-    for k=1:numel(figs), exportgraphics(figs(k),fullfile(outputDir,sprintf('figure_%d.png',k)),'Resolution',180); end
-end
+if ~isfolder(outputDir), mkdir(outputDir); end
+writetable(S,fullfile(outputDir,'sampling_summary.csv'));
 
 %% Local functions
 function ticks(labels)

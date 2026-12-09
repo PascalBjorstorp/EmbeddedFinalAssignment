@@ -3,10 +3,8 @@
 
 #include <ap_int.h>
 #include <hls_stream.h>
-#include <cstdint>
 
-// Shared by FIR_lowpass and IIR_lowpass: the 96 bit sample word, the capture of one sample per rising edge of activate,
-// the lane packing, the DSP48 multiplier and the rounding of the filter result to 16 bit.
+// Shared by FIR_lowpass and IIR_lowpass: the 96 bit sample word, sample capture, lane packing and the final rounding.
 namespace imu_filter {
 
 constexpr int channel_count = 6;
@@ -14,23 +12,18 @@ constexpr int sample_bits = 16;
 using word_t = ap_uint<channel_count * sample_bits>;
 using sample_t = ap_int<sample_bits>;
 
-// Puts data_in into the FIFO once per rising edge of activate. The wire has no backpressure, so a sample that finds the
-// FIFO full is dropped.
+// Puts data_in into the FIFO once per rising edge of activate (no backpressure: dropped if the FIFO is full).
 inline void capture_activation(word_t data_in, bool activate, hls::stream<word_t> &samples) {
 #pragma HLS INLINE off
 #pragma HLS PIPELINE II=1
     static bool previous_activate = false;
 #pragma HLS RESET variable=previous_activate
 
-    if (activate && !previous_activate) {
-        // The wire interface has no backpressure. A full queue drops this sample.
-        samples.write_nb(data_in);
-    }
+    if (activate && !previous_activate) samples.write_nb(data_in);
     previous_activate = activate;
 }
 
-// Splits the 96 bit word into the six signed 16 bit lanes. Fetcher bus lanes, from least to most significant:
-// GX, GY, GZ, AX, AY, AZ.
+// Splits the 96 bit word into six int16 lanes, LSB first: GX, GY, GZ, AX, AY, AZ.
 inline void unpack(word_t input, sample_t samples[channel_count]) {
 #pragma HLS INLINE
     for (int channel = 0; channel < channel_count; ++channel) {
@@ -52,8 +45,8 @@ inline word_t pack(const sample_t samples[channel_count]) {
     return output;
 }
 
-// One product on one DSP48E1 (25 x 18 bit signed, the wider operand first). The multiplier is pipelined (3 clocks), so it
-// takes a new product every clock. Wider products are built from slices of the operands, see the filter cores.
+// One product on one DSP48E1 (25 x 18 bit signed, the wider operand first), pipelined (3 clocks): a new product every
+// clock. Wider products are built from slices of the operands, see the filter cores.
 inline ap_int<43> multiply(ap_int<25> a, ap_int<18> b) {
 #pragma HLS INLINE off
 #pragma HLS PIPELINE II=1
@@ -62,9 +55,8 @@ inline ap_int<43> multiply(ap_int<25> a, ap_int<18> b) {
     return product;
 }
 
-// Rounds a fixed point filter result with `fraction` fractional bits to a 16 bit sample: half away from zero, saturating
-// at -32768 and 32767. This is quantize() in PCFiles/dataset/prepareDataset.py (training data) and filterFixed.py. A
-// negative value gets half - 1 added instead of half, which moves its ties away from zero with the same single adder.
+// Rounds a result with `fraction` fractional bits to int16, half away from zero, saturating (quantize() of
+// prepareDataset.py and filterFixed.py). Negative values add half - 1, so one adder rounds both signs.
 template <int fraction, int width>
 inline sample_t round_to_sample(ap_int<width> value) {
 #pragma HLS INLINE
@@ -73,13 +65,7 @@ inline sample_t round_to_sample(ap_int<width> value) {
     const ap_int<width + 1> half = ap_int<width + 1>(1) << (fraction - 1);
     const ap_int<width + 1> biased = ap_int<width + 1>(value) + half - (value < 0 ? 1 : 0);
     const ap_int<width + 1 - fraction> whole = biased >> fraction;
-    if (whole < min_sample) {
-        return min_sample;
-    }
-    if (whole > max_sample) {
-        return max_sample;
-    }
-    return whole;
+    return whole < min_sample ? sample_t(min_sample) : whole > max_sample ? sample_t(max_sample) : sample_t(whole);
 }
 
 } // namespace imu_filter

@@ -1,5 +1,4 @@
-"""Read the hardware-normalized export and its experiment split manifest."""
-import argparse
+"""Read and validate the hardware-normalized training export."""
 import csv
 import hashlib
 import json
@@ -19,7 +18,10 @@ def ensure_dataset(path=DEFAULT_DATASET):
     """Fetch the pinned shared dataset on first use; never replace custom exports."""
     path = Path(path).resolve()
     if path == DEFAULT_DATASET.resolve() and not path.is_file():
-        from .prepareTrainingMixture import prepare_v2
+        if __package__:
+            from .prepareTrainingMixture import prepare_v2
+        else:
+            from prepareTrainingMixture import prepare_v2
         prepare_v2(path.parent)
     return path
 
@@ -30,13 +32,12 @@ def fingerprint(path):
 
 
 class Dataset:
-    def __init__(self, path, split_path=None, *, final_only=False):
+    def __init__(self, path):
         self.path = ensure_dataset(path)
         folder = self.path.parent
         files = [self.path, *(folder / name for name in
                               ("manifest.csv", "normalization.json", "export_config.json"))]
         self.export_fingerprints = {file.name: fingerprint(file) for file in files}
-        self.fingerprints = self.export_fingerprints.copy()
         self.normalization = json.loads(files[2].read_text())
         config = json.loads(files[3].read_text())
         self.preprocessing = {key: config[key] for key in
@@ -57,7 +58,6 @@ class Dataset:
             training_only = data["training_only"]
             rates = data["nn_rate_hz"]
             self.modes = tuple(data["modes"].tolist())
-            self.has_mixed = "mixed_q12" in data.files
             if not set(f"{mode}_q12" for mode in MODES).issubset(data.files):
                 raise ValueError("The export must contain the three Q12 input streams.")
         if self.channels != CHANNELS or len(self.classes) != 5 or set(self.classes) != {
@@ -118,8 +118,6 @@ class Dataset:
         if self.mixture is not None:
             if "category" not in manifest[0]:
                 raise ValueError("Mixture requires explicit source categories.")
-            if split_path is not None:
-                raise ValueError("Mixture split is fixed by original-parent lineage; do not override it.")
             counts = {c: int(np.sum((self.splits=="train")&(self.categories==c))) for c in ("O","A","S")}
             if counts != self.mixture["counts"]:
                 raise ValueError("Training mixture source counts differ from the manifest.")
@@ -141,27 +139,13 @@ class Dataset:
                 if row["category"]!=cat or (cat=="A" and row["parent"] not in parents) or (cat=="S" and (row["parent"] or row["source_kind"]!="independent_synthetic")):
                     raise ValueError("Invalid generated source lineage.")
             self.export_fingerprints["lineage.csv"]=fingerprint(lineage_path)
-            self.fingerprints["lineage.csv"]=self.export_fingerprints["lineage.csv"]
-        split_policy = config["split_policy"]
-        if split_path is not None:
-            split_path = Path(split_path)
-            split = json.loads(split_path.read_text())
-            assignments = split["assignments"]
-            if split["export_fingerprints"] != self.export_fingerprints or set(assignments) != set(ids):
-                raise ValueError("The split manifest belongs to a different export.")
-            self.splits = np.array([assignments[record_id] for record_id in ids])
-            if not set(self.splits).issubset(SPLITS) or np.any(training_only & (self.splits != "train")):
-                raise ValueError("Invalid experiment split or training-only data outside train.")
-            self.fingerprints["experiment_split"] = fingerprint(split_path)
-            split_policy = split["policy"]
-        required = {"test"} if final_only else {"train", "validation"}
-        if not required.issubset(set(self.splits)):
+        if not {"train", "validation"}.issubset(set(self.splits)):
             raise ValueError("The dataset is missing a split required for this operation.")
         active = [split for split in SPLITS if split in self.splits]
         for split in active:
             if set(self.labels[self.splits == split]) != set(range(len(self.classes))):
                 raise ValueError(f"{split} must contain each of the exported classes.")
-        self.rate = float(np.median(rates[self.splits == ("test" if final_only else "train")]))
+        self.rate = float(np.median(rates[self.splits == "train"]))
         if self.mixture is not None:
             self.rate = float(self.mixture["original_nn_rate_hz"])
             if not np.isfinite(self.rate) or self.rate<=0:
@@ -170,7 +154,7 @@ class Dataset:
         self.audit = {
             "recordings": size, "window_samples": self.window_size, "decimation": self.decimation,
             "channels": self.channels, "classes": self.classes,
-            "split_policy": split_policy, "exported_split_policy": config["split_policy"],
+            "split_policy": config["split_policy"], "exported_split_policy": config["split_policy"],
             "counts": {split: dict(zip(self.classes, np.bincount(
                 self.labels[self.splits == split], minlength=len(self.classes)).tolist()))
                        for split in active},
@@ -183,12 +167,12 @@ class Dataset:
             "training_examples_by_mode": dict.fromkeys(MODES, int(np.count_nonzero(self.splits == "train"))),
             "training_median_nn_hz": self.rate,
             "normalization": self.normalization["normalization"],
-            "fingerprints": self.fingerprints,
+            "fingerprints": self.export_fingerprints,
         }
 
-    def load(self, mode, split, *, final=False):
-        if split not in SPLITS or (split == "test" and not final):
-            raise ValueError("Test inputs are reserved for explicit final evaluation.")
+    def load(self, mode, split):
+        if split not in ("train", "validation"):
+            raise ValueError("Only training and validation inputs are available through this loader.")
         if mode not in MODES and (mode != MIXED or split != "train"):
             raise ValueError("Use a single preprocessing mode for evaluation.")
         mask = self.splits == split
@@ -196,14 +180,7 @@ class Dataset:
             raise ValueError(f"The current experiment has no {split} recordings.")
         with np.load(self.path, allow_pickle=False) as data:
             window = (self.window_size, len(self.channels))
-            if mode == MIXED and not self.has_mixed:
-                # Legacy exports already contain the three views with matching recording indices.
-                arrays = [data[f"{name}_q12"] for name in self.modes]
-                if any(a.dtype != np.int16 or a.shape != (len(mask), *window) for a in arrays):
-                    raise ValueError("Each legacy mode must contain signed Q12 windows of the exported size.")
-                array = np.stack(arrays, axis=1)
-            else:
-                array = data[f"{mode}_q12"]
+            array = data[f"{mode}_q12"]
             shape = (len(self.modes), *window) if mode == MIXED else window
             if array.dtype != np.int16 or array.shape != (len(mask), *shape):
                 raise ValueError(f"{mode}_q12 must be signed Q12 with the exported window size.")
@@ -211,57 +188,3 @@ class Dataset:
             if mode == MIXED:
                 return values.reshape(-1, *window), np.repeat(labels, len(self.modes))
             return values, labels
-
-
-def build_split(dataset, raw_dir, seed):
-    """Split recording groups within class and reserve legacy groups for training."""
-    groups = {}
-    for row, record in enumerate(dataset.recording_ids):
-        csv_path = Path(raw_dir) / f"{record}.csv"
-        metadata = json.loads(csv_path.with_suffix(".json").read_text())
-        source_id = metadata.get("original_sha256") or fingerprint(csv_path)
-        groups.setdefault(source_id, []).append(row)
-    if any(len({dataset.labels[row] for row in group}) != 1 for group in groups.values()):
-        raise ValueError("Identical source recordings have conflicting classes.")
-    rng = np.random.default_rng(seed)
-    assignments = {record: "train" for record in dataset.recording_ids.tolist()}
-    for label in range(len(dataset.classes)):
-        target = round(0.30 * int(np.count_nonzero(dataset.labels == label)))
-        eligible = [group for group in groups.values() if dataset.labels[group[0]] == label
-                    and not np.any(dataset.training_only[group])]
-        rng.shuffle(eligible)
-        # Find a group allocation without splitting any original recording.
-        selected = {0: []}
-        for group in eligible:
-            for count, picked in list(selected.items()):
-                reached = count + len(group)
-                if reached <= target and reached not in selected:
-                    selected[reached] = [*picked, *group]
-            if target in selected:
-                break
-        if target not in selected:
-            raise ValueError(f"Cannot assign {target} validation recordings for {dataset.classes[label]}.")
-        for row in selected[target]:
-            assignments[str(dataset.recording_ids[row])] = "validation"
-    return {"policy": "70/30 stratified recording-group split", "seed": seed,
-            "export_fingerprints": dataset.export_fingerprints, "assignments": assignments}
-
-
-def main():
-    parser = argparse.ArgumentParser(description="Save a recording-level 70/30 training split.")
-    parser.add_argument("--dataset", type=Path, default=DEFAULT_DATASET)
-    parser.add_argument("--raw-data", type=Path, default=ROOT / "Data")
-    parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--seed", type=int, default=42)
-    args = parser.parse_args()
-    dataset = Dataset(args.dataset, split_path=None)
-    split = build_split(dataset, args.raw_data, args.seed)
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    with args.output.open("x") as stream:
-        json.dump(split, stream, indent=2)
-        stream.write("\n")
-    print(Dataset(args.dataset, split_path=args.output).audit["counts"])
-
-
-if __name__ == "__main__":
-    main()

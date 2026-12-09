@@ -17,6 +17,7 @@
 -- 
 -- Revision:
 -- Revision 0.01 - File Created
+-- Revision 0.02 - Tie the priority sample writer grant high explicitly.
 -- Additional Comments:
 -- The model of the network (scoreboard) knows the intended order of networks and filters and checks every
 -- transferred 96 bit sample, normalized or not, against the sample that was written: the windows start with the sample
@@ -38,7 +39,7 @@ entity tb_inference_scheduler is end;
 architecture test of tb_inference_scheduler is
     -- Clock and control
     signal clk : std_logic := '0';
-    signal rst : std_logic := '1';
+    signal rst, dfx_rst : std_logic := '1';
     -- Sample writer: one 320 bit word per sample (index, Raw, FIR, IIR)
     signal sample_valid : std_logic := '0';
     signal sample_data : std_logic_vector(319 downto 0);
@@ -54,7 +55,7 @@ architecture test of tb_inference_scheduler is
     signal rm_resetn : std_logic := '1';
     signal triggers : std_logic_vector(2 downto 0);
     -- Reconfigurable partition (modelled below): what it says, and what the runner sees of it through dfx_control
-    signal rp_ready, rp_result_valid : std_logic := '0';
+    signal rp_ready, rp_result_valid, rp_reset_n : std_logic := '0';
     signal rp_class : std_logic_vector(2 downto 0);
     signal cfg_target : std_logic_vector(1 downto 0);
     signal nn_valid, nn_ready, nn_result_valid : std_logic := '0';
@@ -69,6 +70,7 @@ architecture test of tb_inference_scheduler is
     constant RESULT_BASE : natural := 10304/4;
     -- The first sample of a window: the samples before it were written before DFX was armed
     constant PRE_ARM : natural := 10;
+    signal first_seq : natural := PRE_ARM+1;
     -- BRAM model: 4096 words
     type ram_t is array(0 to 4095) of std_logic_vector(31 downto 0);
     signal mem : ram_t := (others=>(others=>'0'));
@@ -86,6 +88,12 @@ architecture test of tb_inference_scheduler is
     begin return std_logic_vector(to_unsigned(n,32)); end;
     function value(seq, mode, ch:natural) return integer is
     begin return (integer(seq mod 200)-100)+10*mode+ch; end;
+    function model_at(started : natural; reverse_first : boolean) return natural is
+        variable model : natural := (started mod 9)/3;
+    begin
+        if (started/9 mod 2 = 1) xor reverse_first then model := 2-model; end if;
+        return model;
+    end function;
     function packed(seq,mode:natural; normalized:boolean) return std_logic_vector is
         variable d : std_logic_vector(95 downto 0);
         variable x,p : integer;
@@ -107,7 +115,7 @@ begin
     clk<=not clk after 4 ns;
     -- Two writers share the BRAM through the arbiter: the samples, and the result ring (byte 10304)
     writer: entity work.bram_writer generic map(256,10,64)
-        port map(clk,rst,sample_data,sample_valid,wa,wd,wen,we);
+        port map(clk,rst,sample_data,sample_valid,wa,wd,wen,we,'1');
     result_writer: entity work.bram_writer generic map(256,2,16,10304)
         port map(clk,rst,result_bits & result_sequence,result_publish,
                  result_addr,result_data,result_en,result_we,result_grant);
@@ -126,8 +134,9 @@ begin
                  run_start,run_normalize,run_done,run_classes,
                  nn_data,nn_valid,nn_ready,nn_result_valid,rp_class);
     dfx: entity work.dfx_control
-        port map(clk,rst,armed,cfg_request,cfg_target,cfg_ready,cfg_done,
+        port map(clk,dfx_rst,armed,cfg_request,cfg_target,cfg_ready,cfg_done,
                  triggers,rm_decouple,rm_resetn,rp_ready,rp_result_valid,nn_ready,nn_result_valid);
+    rp_reset_n <= cfg_ready and not rst;
     -- Port B writes and independent PS read of committed count on A.
     process(clk)
     begin
@@ -154,15 +163,15 @@ begin
     begin
         if rising_edge(clk) then
             rp_result_valid<='0';
+            if rp_reset_n='0' then
+                active:=false; result_delay:=0; held:=false;
+            end if;
             if rst='1' then
-                rm_decouple<='0'; rm_resetn<='1'; starts<=0; configs<=0; transfers<=0;
-                model:=0; active:=false; result_delay:=0; cfg_wait:=0;
+                starts<=0; configs<=0; transfers<=0;
             else
                 if triggers/="000" and cfg_wait=0 then
                     assert not active and cfg_ready='0' severity failure;
-                    if configs mod 4=0 or configs mod 4=2 then expected_model:=1;
-                    elsif configs mod 4=1 then expected_model:=2;
-                    else expected_model:=0; end if;
+                    expected_model:=model_at(starts,first_seq=1);
                     assert unsigned(triggers)=2**expected_model report "Wrong DFX trigger" severity failure;
                     model:=expected_model; configs<=configs+1; cfg_wait:=10; rm_decouple<='1'; rm_resetn<='0';
                 elsif cfg_wait>0 then
@@ -183,13 +192,12 @@ begin
                     if not active then  -- the first sample of a window starts a run
                         assert cfg_wait=0 severity failure;
                         frame:=starts/9; mode:=starts mod 3;
-                        if frame mod 2=0 then expected_model:=(starts mod 9)/3;
-                        else expected_model:=2-(starts mod 9)/3; end if;
+                        expected_model:=model_at(starts,first_seq=1);
                         assert model=expected_model report "Wrong model sequence" severity failure;
                         n:=0; starts<=starts+1; active:=true;
                     end if;
                     assert n<147 severity failure;
-                    seq:=PRE_ARM+1+frame+n;
+                    seq:=first_seq+frame+n;
                     assert nn_data=packed(seq,mode,model/=0) report
                         "Incorrect sample: model " & integer'image(model) & " mode " & integer'image(mode) &
                         " sequence " & integer'image(seq) & " got " & to_hstring(nn_data) &
@@ -221,7 +229,7 @@ begin
         variable expected : std_logic_vector(26 downto 0);
     begin
         -- Reset, then samples before DFX is armed: the windows must ignore them
-        wait for 40 ns; rst<='0'; wait for 80 ns;
+        wait for 40 ns; rst<='0'; dfx_rst<='0'; wait for 80 ns;
         for i in 0 to PRE_ARM-1 loop write_sample(i); end loop;
         assert ps_data=u(PRE_ARM) and window_ready='0' report "PS port count mismatch" severity failure;
         -- Arm the DFX slot. The first commit after that starts the windows: its sample is the last that is not in a window
@@ -232,13 +240,14 @@ begin
         write_sample(PRE_ARM+147);
         wait until result_bits(27)='1'; wait for 1 ns;
         assert result_sequence=u(PRE_ARM+147) and starts=9 and configs=2 severity failure;
+        assert result_bits(28)='0' report "The window-end commit set the sticky deadline miss" severity failure;
         for i in 0 to 8 loop expected(3*i+2 downto 3*i):=std_logic_vector(to_unsigned(i mod 5,3)); end loop;
         assert result_bits(26 downto 0)=expected severity failure;
         -- The acquisition writer must also win against a publishing result; this sample makes the second window.
         write_sample(PRE_ARM+148);
         wait until result_sequence=u(PRE_ARM+148); wait for 1 ns;
         assert starts=18 and configs=4 and transfers=18*147 severity failure;
-        assert result_bits(26 downto 0)=expected and result_bits(29)='0' severity failure;
+        assert result_bits(26 downto 0)=expected and result_bits(29 downto 28)="00" severity failure;
         assert ps_data=u(PRE_ARM+149) and result_contention_seen severity failure;
         wait until mem(RESULT_BASE)=u(2); wait for 1 ns;
         assert mem(RESULT_BASE+2)=x"494D5531" and mem(RESULT_BASE+3)=u(256) severity failure;
@@ -247,6 +256,22 @@ begin
         report "PASS: result ring commits and matching window sequences";
         report "PASS: 18 sequential inferences, 4 reconfigurations, 2646 samples from the windows, normalization, writer contention, PS reads";
         report "PASS: DFX hardware-trigger sequencing and isolation while loading";
+
+        -- A commit beyond the third window's endpoint is late. Reset mid-Direct.
+        write_sample(PRE_ARM+149);
+        write_sample(PRE_ARM+150);
+        assert result_bits(28)='1' report "A newer commit did not set the deadline miss" severity failure;
+        wait until starts=22; wait for 1 ns;
+        assert transfers=21*147+1 severity failure;
+        rst<='1'; first_seq<=1; wait for 40 ns;
+        assert cfg_ready='1' and rp_reset_n='0' severity failure;
+        rst<='0'; wait until cfg_done='1'; wait for 80 ns;
+        for i in 0 to 147 loop write_sample(i); end loop;
+        wait until result_bits(27)='1'; wait for 1 ns;
+        assert result_sequence=u(147) and result_bits(28)='0' severity failure;
+        assert starts=9 and configs=3 and transfers=9*147 severity failure;
+        assert result_bits(26 downto 0)=expected severity failure;
+        report "PASS: deadline detection and capture reset during a partial network transfer";
         finish;
     end process;
     process

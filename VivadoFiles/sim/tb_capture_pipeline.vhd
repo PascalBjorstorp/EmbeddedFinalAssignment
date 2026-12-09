@@ -15,6 +15,7 @@
 -- 
 -- Revision:
 -- Revision 0.01 - File Created
+-- Revision 0.02 - Read capture vectors without NN fields and use fixed decimation.
 -- Additional Comments:
 -- Needs the simulation models of the HLS cores and the ring_mem block RAM of the DataHandler_parallel and
 -- bramHandling_gesture block designs, and capture_vectors.txt in the working directory.
@@ -93,10 +94,10 @@ begin
     iir : DataHandler_parallel_inst_0_IIR_0 port map(raw_data,raw_valid,iir_data,iir_valid,clk,reset_out);
     sync : entity work.filter_sync
         port map(clk,reset_out,raw_data,fir_data,iir_data,raw_valid,fir_valid,iir_valid,joined,joined_valid,cdc_valid,comp_done,ready);
-    dec : entity work.decimator generic map(FACTOR => 16, DATA_WIDTH => 320)
+    dec : entity work.decimator
         port map(clk,reset_out,joined,joined_valid,decimated,decimated_valid);
     writer : entity work.bram_writer generic map(BUFFER_SAMPLES => 256, WORDS_PER_SAMPLE => 10, HEADER_BYTES => 64)
-        port map(clk,reset_out,decimated,decimated_valid,addr,din,en,we);
+        port map(clk,reset_out,decimated,decimated_valid,addr,din,en,we,'1');
     -- The BRAM: port A is read by the test, port B is written by the writer
     memory : bramHandling_gesture_inst_0_ring_mem_0 port map(clk,'0',read_en,"0000",read_addr,x"00000000",read_data,
                             clk,'0',en,we,addr,din,open,open,open);
@@ -142,7 +143,7 @@ begin
     process
         file vectors : text open read_mode is "capture_vectors.txt";
         variable l : line;
-        variable x,f,i,r,unused : std_logic_vector(95 downto 0);
+        variable x,f,i,r : std_logic_vector(95 downto 0);
         variable valid,retain : integer;
         variable n,filtered,count,base : natural := 0;
         -- check_word: read one BRAM word and compare it (a read takes two clocks)
@@ -162,8 +163,7 @@ begin
         check_word(0,u(0)); check_word(4,u(0)); check_word(8,x"494D5531"); check_word(12,u(256));
         while not endfile(vectors) loop
             readline(vectors,l);
-            hread(l,x); read(l,valid); read(l,retain); hread(l,f); hread(l,i);
-            hread(l,unused); hread(l,unused); hread(l,r);
+            hread(l,x); read(l,valid); hread(l,f); hread(l,i); read(l,retain); hread(l,r);
             if valid=0 then
                 wait until rising_edge(clk) and comp_done='1' for 1 ms;
                 assert comp_done='1' and raw_valid='0' report "Calibration missing completion" severity failure;

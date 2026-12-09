@@ -2,9 +2,9 @@
 //
 // Slides 147-sample windows (stride 1, like imu_window) over recorded samples of each input mode, runs every window through
 // geometry_features() and geometry_cnn() and compares the predicted class of every window with the integer model
-// CNN_geo/geometryCnnModel.py (`geometryCnnModel.py --vectors` writes both files). Returns 0 only if every window matches.
+// CNN_geo/geometryCnnModel.py (writes both vector files). Returns 0 only if every window matches.
 //
-//   tb_geometry_cnn [geometry_in.txt geometry_expected.txt]
+//   tb_geometry_cnn geometry_in.txt geometry_expected.txt
 //
 // geometry_in.txt        one line per sample "mode ax ay az gx gy gz"; the samples of one mode follow each other
 // geometry_expected.txt  one line per window "mode class" (0 idle, 1 square, 2 triangle, 3 circle, 4 stroke), in the order of the input
@@ -24,9 +24,13 @@ static const int REPORTED_MISMATCHES = 5;         // only the first mismatching 
 
 int main(int argc, char **argv)
 {
+    if (argc != 3) {
+        std::fprintf(stderr, "Usage: %s INPUT EXPECTED\n", argv[0]);
+        return 2;
+    }
     // -------- OPEN THE INPUT AND THE EXPECTED OUTPUT --------
-    const char *input_name = argc > 2 ? argv[1] : "test_data/geometry_in.txt";
-    const char *expected_name = argc > 2 ? argv[2] : "test_data/geometry_expected.txt";
+    const char *input_name = argv[1];
+    const char *expected_name = argv[2];
     FILE *input_file = fopen(input_name, "r");
     FILE *expected_file = fopen(expected_name, "r");
     if (!input_file || !expected_file) {

@@ -1,59 +1,18 @@
-// IIR_lowpass: causal 6th order low-pass filter (three biquads) for the six IMU lanes, in fixed point.
-//
-//   data_in, activate --> capture_activation --> samples (FIFO, depth 2) --> filter_sample --> data_out, data_ready
-//
-// WHAT IT COMPUTES
-//   Per lane, three second-order sections in series (IIR_coefficients.h, designed in MATLAB). Each section has its own
-//   input gain and runs in transposed direct form II with the numerator 1, 2, 1:
-//       scaled   = value * gain
-//       filtered = scaled + z1
-//       z1       = 2 * scaled - DEN[1] * filtered + z2
-//       z2       = scaled     - DEN[2] * filtered
-//   The export's last gain row is one and is left out. The DC gain of the filter is one and the poles lie close to the
-//   unit circle (radius about 0.97 to 0.99), so DEN[1] is close to -2 and DEN[2] close to 1. The core multiplies by the
-//   small differences D1 = DEN[1] + 2 and D2 = 1 - DEN[2] instead and adds the rest as shifts:
-//       z1       = 2 * scaled + 2 * filtered - D1 * filtered + z2
-//       z2       = scaled     -     filtered + D2 * filtered
-//   which is the same filter, but D1 and D2 (below 2^-4) need four bits less than DEN for the same absolute precision.
-//
-// INTERFACE (ap_ctrl_none: runs free after reset)
-//   data_in    96 bit, six signed 16 bit lanes, least to most significant: GX, GY, GZ, AX, AY, AZ (Q6)
-//   activate   a rising edge takes data_in as one new sample; there is no backpressure, so a sample that arrives
-//              while the FIFO is full is dropped
-//   data_out   the six filtered lanes in the same layout, held until the next sample
-//   data_ready one clock high when data_out holds the result for the last sample
-//
-// NUMBER FORMATS
-//   Samples are 16 bit integers. The state of every section has STATE_FRACTION = 40 fractional bits and is STATE_BITS wide:
-//   the L1 norm of the impulse response to each node gives the largest value any 16 bit input can produce, so no state
-//   can overflow (only the output is saturated, in the last rounding step). The coefficients (gain, D1, D2) have
-//   FRACTION = 53 fractional bits, at most COEFF_BITS wide, and are stored as two signed 25 bit digits. A product is
-//   exact and is rounded half up when it is shifted back to the state format.
-//   Compared with the exact filter of the MATLAB coefficients (256 bit arithmetic) the output before rounding is off by
-//   at most 1.3e-8 LSB on the worst of the inputs tried (full-scale square waves, chirps, impulses, recordings): the
-//   same as the double precision filter this core replaced (2e-8 LSB). The result is rounded half away from zero to
-//   16 bit with saturation (round_to_sample in imu_filter_types.h), so the outputs are the integers of the training
-//   data. The state of the sections is cleared by reset.
-//   z1 and z2 can be larger than the state they replace for a moment (2 * scaled + 2 * filtered is up to four times
-//   |filtered|); sums and differences are exact modulo 2^STATE_BITS and the new state fits, so the result is exact.
-//
-// ONE WIDE PRODUCT
-//   One multiplier does 25 x 18 bit. A coefficient is 2 digits of 25 bit and a state value is SLICES slices of 17 bit
-//   (the top one signed), so a product is 2 * SLICES = 8 products of one DSP48E1. They are added in order of rising
-//   weight with a sum that shifts right, acc = (acc >> shift) + product, which needs one adder of ACC_BITS (42) bits
-//   instead of one as wide as the whole product; the bits that fall out are the low bits of the product and only the
-//   top DROPPED_BITS of them matter for the rounding (see multiply_lanes and the STEP_* tables above).
-//
-// TIMING
-//   A product takes a clock for each of its 8 steps, for each of the 6 lanes one after the other, and a sample has
-//   3 sections * 3 products (gain, D1, D2): 9 * 6 * 8 = 432 clocks on one multiplier. The pipeline is filled once per
-//   product for all six lanes (about 10 clocks), and the additions of the lanes follow each product (about 10 clocks):
-//   about 690 clocks per sample in all (csynth). Samples come about every 1.28 ms, which is 160,000 clocks at 125 MHz.
-//
-// C SIMULATION
-//   tb_IIR_lowpass.cpp replays test_data/iir_in.txt and compares with test_data/iir_expected.txt (regenerate the vectors
-//   with PCFiles/dataset/filterVectors.py and the constants below with PCFiles/dataset/filterFixed.py after the
-//   coefficients change).
+// IIR_lowpass: causal 6th-order low-pass (three biquads, numerator 1 2 1) for the six IMU lanes, fixed point.
+//   data_in, activate --> capture_activation --> FIFO (depth 2) --> filter_sample --> data_out, data_ready
+// Each section, transposed direct form II with its input gain:
+//   scaled = value * gain, filtered = scaled + z1, z1 = 2 scaled - DEN[1] filtered + z2, z2 = scaled - DEN[2] filtered.
+// The poles are close to the unit circle (DEN[1] ~ -2, DEN[2] ~ 1), so the core multiplies by the small differences
+// D1 = DEN[1] + 2 and D2 = 1 - DEN[2] and adds the rest as shifts:
+//   z1 = 2 scaled + 2 filtered - D1 filtered + z2,  z2 = scaled - filtered + D2 filtered
+// which saves four coefficient bits for the same precision.
+// Ports (ap_ctrl_none): as FIR_lowpass (six int16 lanes GX..AZ, rising edge of activate, data_ready one-clock pulse).
+// Formats: state Q.STATE_FRACTION in STATE_BITS (L1 bound of every node: no state overflows), coefficients Q.FRACTION
+// as two signed 25 bit digits, products exact and rounded half up. Error vs. exact maths <= 1.3e-8 LSB before the final
+// round half away from zero (= the training data integers). Reset clears the state.
+// One product = 2 digits x SLICES 17-bit slices = 8 DSP48E1 steps summed as acc = (acc >> shift) + product (42-bit adder).
+// 3 sections x 3 products x 6 lanes x 8 steps = 432 multiplies on one DSP, ~690 clocks per sample of 160,000.
+// Constants: PCFiles/dataset/filterFixed.py. C-sim: ../tb_lowpass.cpp with vectors from filterVectors.py.
 #include "../imu_filter_types.h"
 #include <etc/ap_utils.h>
 
@@ -92,8 +51,7 @@ using sum_t = ap_int<ACC_BITS>;
 using dropped_t = ap_uint<DROPPED_BITS>;
 
 // ============================================================ MULTIPLIER
-// The steps of a product move the sum down by one of three distances (STEP_SHIFT, generated, holds only these, and a 0
-// for the first step, which starts from zero). A multiplexer of these is much smaller than a shifter.
+// A step shifts the sum down by one of three distances (or 0 on the first step): a 3-way multiplexer, not a shifter.
 constexpr int shift_to_digit = digit_bits - value_slice_bits;           // 8
 constexpr int shift_from_digit = 2 * value_slice_bits - digit_bits;     // 9
 constexpr int shift_slice = value_slice_bits;                           // 17
@@ -127,12 +85,8 @@ static ap_int<18> value_slice(state_t value, int slice) {
     return result;
 }
 
-// results[lane] = (coefficient * values[lane] + half) >> FRACTION for the six lanes, one after the other: the product
-// of the two digits of the coefficient (high * 2^25 + low) and the slices of the value rounded half up to FRACTION fewer
-// bits. One step is one product of the DSP48E1 of multiply(), one per clock; STEP_DIGIT, STEP_SLICE and STEP_SHIFT
-// (generated) give the order of the steps. The loop runs at one step per clock across the lanes, so the pipeline is
-// filled once for all six. The sum of a lane is rounded when the next lane starts (a read of two registers), so the loop
-// has one more pass than steps; its multiplication is not used.
+// results[lane] = round(coefficient * values[lane] / 2^FRACTION) for the six lanes: 8 DSP steps per lane (order from
+// STEP_DIGIT/SLICE/SHIFT), one per clock across all lanes. A lane is rounded when the next starts, hence one extra pass.
 static void multiply_lanes(digit_t low, digit_t high, const state_t values[channel_count], state_t results[channel_count]) {
 #pragma HLS INLINE off
     sum_t acc = 0;
@@ -160,17 +114,10 @@ static void multiply_lanes(digit_t low, digit_t high, const state_t values[chann
 }
 
 // ============================================================ ALL LANES, THREE SECTIONS
-// Passes one sample of all six lanes through the three sections. On entry value holds the section input of every lane
-// (STATE_FRACTION fractional bits); on exit the output of the last section. z1 and z2 are the state, one pair per lane
-// and section. The three products of a section are the iterations of one loop, so that they share the one call of
-// multiply_lanes; the loop after it does the additions of the lane. With f = filtered and sc = scaled, the section
-//   z1' = 2 sc + 2 f - D1 f + z2
-//   z2' =    sc -   f + D2 f      and f - sc = z1, so z2' = D2 f - z1
-// takes these steps, with one stored sum per lane (carry):
-//   0 sc = value * gain, f = sc + z1 (replaces the section input in value), carry = 2 sc + 2 f
-//   1 carry = carry - D1 * f
-//   2 z1' = carry + z2, z2' = D2 * f - z1
-// Every sum is exact modulo 2^STATE_BITS, and z1' and z2' fit, so they are exact.
+// One sample of all six lanes through the three sections (value: section input in, last output out; z1, z2: state).
+// The three products of a section share one multiply_lanes call; with sc = scaled, f = filtered and f - sc = z1:
+//   0 sc = value * gain, f = sc + z1, carry = 2 sc + 2 f;  1 carry -= D1 * f;  2 z1' = carry + z2, z2' = D2 * f - z1
+// Sums are exact modulo 2^STATE_BITS and the new state fits, so they are exact.
 static void filter_lanes(state_t value[channel_count], state_t z1[channel_count][section_count],
                          state_t z2[channel_count][section_count]) {
 #pragma HLS INLINE
@@ -200,8 +147,7 @@ static void filter_lanes(state_t value[channel_count], state_t z1[channel_count]
 }
 
 // ============================================================ ONE SAMPLE
-// Waits for one sample, filters the six lanes through the three sections, and publishes the result with a one clock
-// data_ready pulse.
+// Waits for a sample, filters the six lanes and publishes the result with a one-clock data_ready pulse.
 static void filter_sample(hls::stream<word_t> &samples, word_t &data_out, volatile bool &data_ready) {
 #pragma HLS INLINE off
     static state_t z1[channel_count][section_count] = {};
@@ -218,8 +164,7 @@ static void filter_sample(hls::stream<word_t> &samples, word_t &data_out, volati
     }
 
 #ifndef __SYNTHESIS__
-    // C simulation runs capture_activation and this function one after the other, so a call without a new sample finds
-    // the FIFO empty. In hardware the read below simply waits for the next sample.
+    // C-sim calls this without a new sample; in hardware the read waits.
     if (samples.empty()) return;
 #endif
     const word_t captured = samples.read();
@@ -255,8 +200,7 @@ static void filter_sample(hls::stream<word_t> &samples, word_t &data_out, volati
 }
 
 // ============================================================ TOP
-// capture_activation (imu_filter_types.h) turns each rising edge of activate into one FIFO entry; filter_sample runs
-// as a dataflow process behind it.
+// capture_activation turns each rising edge of activate into a FIFO entry; filter_sample runs as a dataflow process.
 void IIR_lowpass(imu_filter::word_t data_in, bool activate,
                  imu_filter::word_t &data_out, volatile bool &data_ready) {
 #pragma HLS INTERFACE ap_ctrl_none port=return

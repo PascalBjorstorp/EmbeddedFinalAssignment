@@ -1,39 +1,12 @@
-// FIR_lowpass: causal 261 tap linear-phase low-pass filter for the six IMU lanes, in fixed point.
-//
-//   data_in, activate --> capture_activation --> samples (FIFO, depth 2) --> filter_sample --> data_out, data_ready
-//
-// WHAT IT COMPUTES
-//   y[n] = sum over k = 0..260 of B[k] * x[n-k], one filter per lane, with x = 0 before the first sample.
-//   B (FIR_coefficients.h, designed in MATLAB) is symmetric, so the taps are added in pairs: B[k] * (x[n-k] + x[n-260+k])
-//   for k = 0..129, then the centre tap B[130] * x[n-130]. That is 131 products per lane instead of 261. The group delay
-//   is 130 samples.
-//
-// INTERFACE (ap_ctrl_none: runs free after reset)
-//   data_in    96 bit, six signed 16 bit lanes, least to most significant: GX, GY, GZ, AX, AY, AZ (Q6)
-//   activate   a rising edge takes data_in as one new sample; there is no backpressure, so a sample that arrives
-//              while the FIFO is full is dropped
-//   data_out   the six filtered lanes in the same layout, held until the next sample
-//   data_ready one clock high when data_out holds the result for the last sample
-//
-// NUMBER FORMATS
-//   Samples are 16 bit integers. The coefficients are c = round(B * 2^54), 49 bit integers, and the sum is exact integer
-//   arithmetic (no rounding inside). The only error is the rounding of c: before the final rounding the output differs
-//   from the exact filter of the MATLAB coefficients by at most 32768 * sum|c / 2^54 - B| = 1.1e-10 LSB for any 16 bit
-//   input (2e-11 LSB on the recordings), as accurate as the double precision filter this core replaced. The sum is
-//   rounded half away from zero to 16 bit with saturation (round_to_sample in imu_filter_types.h), so the outputs are the
-//   integers of the training data.
-//   One multiplier does 25 x 18 bit, so c is split into HIGH * 2^24 + LOW (25 bit signed, 24 bit unsigned) and the pair sum
-//   (17 bit) goes through two DSP48E1 multipliers. The running sums of HIGH * pair and LOW * pair are at most
-//   HIGH_SUM_BITS and LOW_SUM_BITS wide for every possible input; filterFixed.py works the widths out from the table.
-//
-// TIMING
-//   One tap per clock for each of the two multipliers: 131 clocks per lane, about 850 clocks per sample (csynth). Samples
-//   come about every 1.28 ms, which is 160,000 clocks at 125 MHz.
-//
-// C SIMULATION
-//   tb_FIR_lowpass.cpp replays test_data/fir_in.txt and compares with test_data/fir_expected.txt (regenerate the vectors
-//   with PCFiles/dataset/filterVectors.py and the constants below with PCFiles/dataset/filterFixed.py after the
-//   coefficients change).
+// FIR_lowpass: causal 261-tap linear-phase low-pass for the six IMU lanes, exact fixed point.
+//   data_in, activate --> capture_activation --> FIFO (depth 2) --> filter_sample --> data_out, data_ready
+// y[n] = sum_k B[k] x[n-k]. B is symmetric, so pairs are added first: B[k] (x[n-k] + x[n-260+k]), k = 0..129, plus the
+// centre tap: 131 products per lane, group delay 130 samples.
+// Ports (ap_ctrl_none): data_in = six int16 lanes GX GY GZ AX AY AZ (LSB first, Q6); a rising edge of activate takes one
+// sample (no backpressure: dropped if the FIFO is full); data_out holds the result, data_ready pulses one clock.
+// Coefficients c = round(B * 2^54) (49 bit) split as HIGH * 2^24 + LOW on two DSP48E1; sums are exact, error < 1.1e-10
+// LSB before the final round half away from zero (= the training data integers). ~850 clocks per sample of 160,000.
+// Constants: PCFiles/dataset/filterFixed.py. C-sim: ../tb_lowpass.cpp with vectors from filterVectors.py.
 #include "../imu_filter_types.h"
 #include <etc/ap_utils.h>
 
@@ -62,10 +35,8 @@ using low_sum_t = ap_int<LOW_SUM_BITS>;
 using raw_t = ap_int<RAW_BITS>;            // the filter output with FRACTION_BITS fractional bits
 
 // ============================================================ ONE LANE
-// The filter output for one lane. history is the ring buffer of the last 261 samples of the lane, head is the position of
-// the newest one, valid_samples is how many entries are real samples (the buffer is not cleared by reset, so entries
-// that are not valid yet count as zero). near_index walks back from the newest sample, far_index forward from the oldest.
-// The two reads per clock use both ports of the block RAM; the two products per clock use two DSP48E1.
+// Filter output of one lane from its ring buffer of the last 261 samples (head = newest). Entries beyond valid_samples
+// count as zero (reset does not clear the RAM). Two reads per clock (both BRAM ports), two products (two DSP48E1).
 raw_t filter_channel(sample_t history[tap_count], int head, int valid_samples) {
 #pragma HLS INLINE
 #pragma HLS BIND_STORAGE variable=COEFF_HIGH type=rom_1p impl=lutram
@@ -91,8 +62,7 @@ raw_t filter_channel(sample_t history[tap_count], int head, int valid_samples) {
 }
 
 // ============================================================ ONE SAMPLE
-// Waits for one sample, filters the six lanes one after the other on the same two multipliers, and publishes the
-// result with a one clock data_ready pulse.
+// Waits for a sample, filters the six lanes on the same two multipliers and pulses data_ready for one clock.
 void filter_sample(hls::stream<word_t> &samples, word_t &data_out, volatile bool &data_ready) {
 #pragma HLS INLINE off
     static sample_t history[channel_count][tap_count];
@@ -110,8 +80,7 @@ void filter_sample(hls::stream<word_t> &samples, word_t &data_out, volatile bool
     }
 
 #ifndef __SYNTHESIS__
-    // C simulation runs capture_activation and this function one after the other, so a call without a new sample finds
-    // the FIFO empty. In hardware the read below simply waits for the next sample.
+    // C-sim calls this without a new sample; in hardware the read waits.
     if (samples.empty()) return;
 #endif
     const word_t captured = samples.read();
@@ -149,8 +118,7 @@ void filter_sample(hls::stream<word_t> &samples, word_t &data_out, volatile bool
 } // namespace
 
 // ============================================================ TOP
-// capture_activation (imu_filter_types.h) turns each rising edge of activate into one FIFO entry; filter_sample runs
-// as a dataflow process behind it.
+// capture_activation turns each rising edge of activate into a FIFO entry; filter_sample runs as a dataflow process.
 void FIR_lowpass(imu_filter::word_t data_in, bool activate,
                  imu_filter::word_t &data_out, volatile bool &data_ready) {
 #pragma HLS INTERFACE ap_ctrl_none port=return

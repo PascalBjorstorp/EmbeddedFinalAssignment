@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Train/export the compact spatial CNN with shifted and partial gesture augmentation."""
-import argparse,csv,json,sys
+import argparse,json,sys
 from pathlib import Path
 import numpy as np
 import torch
@@ -37,6 +37,43 @@ def shifted_window(q,shift):
     else:v[:]=q
     return v
 
+def context_streams(f,ids,modes,folder):
+    """Full decimated Q6 streams (mode, samples, 6) and cue window starts of the original recordings ids, from
+    exportTrainingData.py; every recording must be there and its cue slice must equal the dataset window."""
+    row={rid:i for i,rid in enumerate(f['recording_ids'])}
+    out={}
+    for path in folder.glob('*/*.npz'):
+        with np.load(path) as d:
+            rid=str(d['recording_id'])
+            if rid not in ids:continue
+            x=np.stack([d[m+'_q6'] for m in modes]);ws=d['window_starts'][[list(d['modes']).index(m) for m in modes]]
+            if not all(np.array_equal(x[k,ws[k]:ws[k]+147],f[m+'_q6'][row[rid]]) for k,m in enumerate(modes)):
+                raise ValueError(f'{path}: full stream does not match the dataset window')
+            out[rid]=(x,ws)
+    if missing:=set(ids)-set(out):
+        raise ValueError(f'{len(missing)} original recordings have no full stream in {folder}')
+    return out
+
+def longest_run(mask):
+    edges=np.flatnonzero(np.diff(np.r_[0,mask.astype(int),0])).reshape(-1,2)
+    return int((edges[:,1]-edges[:,0]).max(initial=0))
+
+def continuous(net,mean,std,streams,labels,rates,dev):
+    """Slide the window over each whole validation recording: per recording and mode the longest run of the true class
+    (geometric classes) and the longest run of a wrong geometric class."""
+    correct,wrong=[],[]
+    for rid,(x,_) in streams.items():
+        for mode in range(3):
+            q=np.lib.stride_tricks.sliding_window_view(x[mode],147,axis=0).transpose(0,2,1)
+            z=torch.tensor(np.clip((feature_windows(q,np.full(len(q),rates[rid]))-mean[0])/std[0],-10,10),device=dev)
+            with torch.no_grad():p=net(z).argmax(-1).cpu().numpy()
+            runs=lambda k:longest_run(p==k)
+            y=labels[rid]
+            if 0<y<4:correct.append(runs(y))
+            wrong.append(max(runs(k) for k in (1,2,3) if k!=y))
+    return dict(shortest_correct_run=min(correct),longest_wrong_run=max(wrong),missed=int(sum(c<GEOMETRY_THRESHOLD for c in correct)),
+                false_shapes=int(sum(w>=GEOMETRY_THRESHOLD for w in wrong)),correct_runs=len(correct))
+
 def save_model(net,mean,std,classes,output,seed):
     weights={k:v.detach().cpu().numpy() for k,v in net.state_dict().items()}
     np.savez_compressed(output,**weights,mean=np.asarray(mean).reshape(6,1),
@@ -51,18 +88,20 @@ def main():
     p.add_argument('--output',type=Path,default=BUILD/'geometry_classifier.npz')
     p.add_argument('--seed',type=int,default=42)
     p.add_argument('--steps',type=int,default=4000)
-    p.add_argument('--device',default='auto',choices=['auto','cpu','cuda'])
+    p.add_argument('--streams',type=Path,default=ROOT/'trainingData_mixed',help='full validation recordings (exportTrainingData.py)')
     args=p.parse_args()
     torch.set_num_threads(2);torch.backends.cudnn.benchmark=False;torch.backends.cudnn.deterministic=True
-    dev=torch.device(('cuda' if torch.cuda.is_available() else 'cpu') if args.device=='auto' else args.device)
+    dev=torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     dataset=Dataset(args.dataset)
-    args.dataset=dataset.path
-    manifest={r['recording_id']:r for r in csv.DictReader((args.dataset.parent/'manifest.csv').open())}
-    cats={k:r['category'] for k,r in manifest.items()}
-    with np.load(args.dataset) as f:
-        y=f['labels'];ids=f['recording_ids'];split=f['splits'];modes=f['modes'];classes=f['classes'];rates=f['nn_rate_hz']
-        tr=split=='train';va=split=='validation';cat=np.array([cats[i] for i in ids])
-        assert np.all(cat[va]=='O') and np.all(tr|va)
+    conf=dataset.mixture
+    if conf is None:
+        raise ValueError(f'{dataset.path} is not an O/A/S mixture export.')
+    y,ids,split=dataset.labels,dataset.recording_ids,dataset.splits
+    modes,classes,cat=dataset.modes,dataset.classes,dataset.categories
+    tr,va=split=='train',split=='validation'
+    with np.load(dataset.path) as f:
+        rates=f['nn_rate_hz']
+        streams=context_streams(f,set(ids[va]),[str(m) for m in modes],args.streams)
         g=np.stack([feature_windows(f[str(m)+'_q6'],rates) for m in modes],axis=1)
         shifted=np.stack([np.stack([feature_windows(shifted_window(f[str(m)+'_q6'][tr],s),rates[tr])
                            for m in modes],axis=1) for s in WINDOW_SHIFTS])
@@ -77,7 +116,6 @@ def main():
             partial_modes.append(np.stack([feature_windows(shifted_window(q,k),r) for k in PARTIAL_SHIFTS]))
             fraction_modes.append(np.stack([arc[:,146-k]/length if k>0 else (arc[:,-1]-arc[:,-k])/length for k in PARTIAL_SHIFTS]))
         partial=np.stack(partial_modes,axis=2);fractions=np.stack(fraction_modes,axis=2)
-    conf=json.loads((args.dataset.parent/'export_config.json').read_text())['training_mixture']
     sampler=SourceBatchSampler(np.repeat(cat[tr],3),conf['fractions'],128,args.steps,args.seed+1000,
                                weights=np.repeat(dataset.sampling_weights[tr],3),
                                labels=np.repeat(y[tr],3) if conf.get('sampling_weight_column') else None)
@@ -112,6 +150,11 @@ def main():
         pred=net(v.flatten(0,1)).reshape(-1,3,5).argmax(-1).cpu().numpy()
     cm=np.bincount((y[va,None]*5+pred).ravel(),minlength=25).reshape(5,5)
     print('Validation accuracy',np.trace(cm)/cm.sum(),'confusion',cm.tolist())
+    label_of=dict(zip(ids,y));rate_of=dict(zip(ids,rates))
+    metrics=dict(seed=args.seed,validation_accuracy=float(np.trace(cm)/cm.sum()),validation_errors=int(cm.sum()-np.trace(cm)),
+                 **continuous(net,mean,std,streams,label_of,rate_of,dev))
+    print('Validation metrics',json.dumps(metrics))
     args.output.parent.mkdir(parents=True,exist_ok=True)
     save_model(net,mean,std,classes,args.output,args.seed)
+    args.output.with_name(args.output.stem+'_metrics.json').write_text(json.dumps(metrics,indent=1)+'\n')
 if __name__=='__main__':main()

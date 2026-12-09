@@ -6,7 +6,6 @@ labels are for evaluating/tuning the stationary detector, never its input.
 Old independent captures have no guaranteed pre-gesture stationary history.
 """
 import argparse
-import csv
 import json
 from datetime import datetime
 from pathlib import Path
@@ -22,6 +21,8 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
+from prepareDataset import read_adc_rows, write_csv
+
 ROOT = Path(__file__).resolve().parents[2]
 G = 9.80665
 A_LSB = .000122
@@ -33,10 +34,7 @@ CUTOFFS = (3, 5, 8, 10, 15, 20, 30, 40)
 
 def csv_out(path, rows):
     if rows:
-        with path.open("w", newline="") as f:
-            w = csv.DictWriter(f, fieldnames=list(rows[0]))
-            w.writeheader()
-            w.writerows(rows)
+        write_csv(path, rows)
 
 
 def accepted_files(session):
@@ -60,9 +58,9 @@ def read_counts(p):
     with p.open() as f:
         if f.readline().strip() != "time_s," + ",".join(CHANNELS):
             raise ValueError("Unsupported CSV format")
-    z = np.loadtxt(p, delimiter=",", skiprows=1)
-    if len(z) < 3 or not np.isfinite(z).all() or np.any(np.diff(z[:, 0]) < 0):
-        raise ValueError("Invalid data or host timestamps")
+        z = read_adc_rows(f, batch_timestamps=True)
+    if len(z) < 3:
+        raise ValueError("Expected at least three IMU samples")
     return z
 
 

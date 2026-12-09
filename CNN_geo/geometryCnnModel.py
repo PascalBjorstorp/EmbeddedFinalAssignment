@@ -6,12 +6,10 @@ out (idle, square, triangle, circle, stroke); the largest is the class. geometry
 are the features core, standardise() and network() the CNN core. Every function mirrors one stage of the HLS code
 with the same integer widths and roundings, vectorised over windows. The floating-point reference is geometryFeatures.py.
 
-  geometryCnnModel.py [--model MODEL] [--dataset DATASET] [--vectors SAMPLES.npz]
+  geometryCnnModel.py [--model MODEL] [--dataset DATASET] [--hls-dir DIR]
 
-writes geometry_features_constants.h and geometry_cnn_constants.h; the latter holds the CNN weights, the
-standardisation and the activation ranges seen on the training windows of DATASET for MODEL. --vectors writes the
-C-simulation vectors of both cores for SAMPLES.npz (one array per input mode, each shaped (samples, 6)), plus a
-fourth input mode of directed windows that no recording holds (rest, full scale, a constant offset, a large circle).
+Writes both constants headers and regenerates the C-simulation vectors using the bundled recorded inputs and directed
+samples (rest, full scale, a constant offset, a large circle).
 """
 import argparse
 import re
@@ -346,7 +344,7 @@ def directed_samples():
 
 def emit_vectors(hls_dir, samples, c):
     """Both cores see the same samples ('mode ax ay az gx gy gz' per sample) of each input mode, windows slide by 1.
-    Modes 0..2 are the arrays of SAMPLES.npz (MODES), mode 3 is directed_samples().
+    Modes 0..2 are the bundled recorded inputs (MODES). Mode 3 is directed_samples().
     geometry_cnn (the whole chain): expected 'mode class' per window.
     geometry_features: expected 'mode f0..f65' per window, for FEATURE_WINDOWS windows per recorded mode and for every
     window of the directed mode (it keeps no state)."""
@@ -375,18 +373,17 @@ def main():
     ap.add_argument("--model", type=Path, default=Path(__file__).parent / "models/geometry_classifier.npz")
     ap.add_argument("--dataset", type=Path, default=ROOT / ".build/trainingData_OAS_v2/dataset.npz")
     ap.add_argument("--hls-dir", type=Path, default=HLS_DIR)
-    ap.add_argument("--vectors", type=Path, metavar="SAMPLES.npz")
     args = ap.parse_args()
     import sys
     sys.path.insert(0, str(ROOT))
     from PCFiles.dataset.training_dataset import ensure_dataset
     c = constants(np.load(args.model), ensure_dataset(args.dataset))
+    bundled = np.loadtxt(HLS_DIR / "geometry_cnn/test_data/geometry_in.txt", dtype=np.int64)
+    samples = {name: bundled[bundled[:, 0] == i, 1:] for i, name in enumerate(MODES)}
+    emit_vectors(args.hls_dir, samples, c)
     emit_features_constants(args.hls_dir / "geometry_features/geometry_features_constants.h")
     emit_cnn_constants(args.hls_dir / "geometry_cnn/geometry_cnn_constants.h", c)
-    print(f"wrote the constants headers of geometry_features and geometry_cnn in {args.hls_dir} (sample rate {RATE:.4f} Hz)")
-    if args.vectors:
-        emit_vectors(args.hls_dir, np.load(args.vectors), c)
-        print("wrote test vectors to the test_data folders of both cores")
+    print(f"Wrote constants and C-simulation vectors for both GeoCNN cores to {args.hls_dir}.")
 
 
 if __name__ == "__main__":

@@ -6,6 +6,17 @@
 
 #include "geometry_features_constants.h"
 
+#define SEQUENTIAL _Pragma("HLS PIPELINE off")              // iterations one after the other
+
+// One product on one DSP48E1: 25 x 18 bit signed (wider operand first), three-cycle latency, a new product every clock.
+static ap_int<43> multiply(ap_int<25> a, ap_int<18> b) {
+#pragma HLS INLINE off
+#pragma HLS PIPELINE II=1
+    ap_int<43> product = a * b;
+#pragma HLS BIND_OP variable=product op=mul impl=dsp latency=3
+    return product;
+}
+
 static const int WINDOW_SAMPLES = 147;
 static const int TRAJECTORY_POINTS = 37;                    // positions kept out of the 147 samples
 static const int SEGMENTS = TRAJECTORY_POINTS - 1;
@@ -14,21 +25,8 @@ static const int CHORD_CHANNELS = 4;                        // chord lags 1, 2, 
 
 static const int SQRT_TABLE = 0, RECIPROCAL_TABLE = 1, SINE_TABLE = 2;     // rows of LOOKUP
 
-// Loops that go through the three axes of a vector one after the other, so one multiplier serves all axes (one product per
-// clock), and loops whose iterations do not overlap.
+// The three axes of a vector one after the other, so one multiplier serves all axes (one product per clock)
 #define FOR_EACH_AXIS(i) for (int i = 0; i < 3; i++) _Pragma("HLS PIPELINE II=1")
-#define SEQUENTIAL _Pragma("HLS PIPELINE off")
-
-// MULTIPLIER
-// The products go through one DSP48E1 (25 x 18 bit signed, wider operand first). It is pipelined (3 clocks), so a new product
-// can start every clock.
-static ap_int<43> multiply(ap_int<25> a, ap_int<18> b) {
-#pragma HLS INLINE off
-#pragma HLS PIPELINE II=1
-    ap_int<43> product = a * b;
-#pragma HLS BIND_OP variable=product op=mul impl=dsp latency=3
-    return product;
-}
 
 // a * b for a b of up to 35 bit: the multiplier takes 18 bit, so b comes in two parts (low 17 bit, and the rest)
 static ap_int<61> multiply_long(ap_int<25> a, ap_int<35> b) {

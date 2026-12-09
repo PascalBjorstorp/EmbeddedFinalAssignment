@@ -16,25 +16,20 @@ update_ip_catalog
 foreach core {imu_compensate FIR_lowpass IIR_lowpass} {
     if {![llength [get_ipdefs -all xilinx.com:hls:$core:1.0]]} {error "Missing HLS IP: $core"}
 }
-foreach f {IMU_Data_fetcher/CTRL.vhd IMU_Data_fetcher/addrSM.vhd IMU_Data_fetcher/clock_div.vhd bramHandling/bram_writer.vhd DataHandler/imu_sample_cdc.vhd DataHandler/MUX_3_to_1.vhd DataHandler/Decimation.vhd DataHandler/Normalization.vhd Inference/window.vhd} {
+foreach f {
+    IMU_Data_fetcher/CTRL.vhd IMU_Data_fetcher/addrSM.vhd IMU_Data_fetcher/clock_div.vhd
+    bramHandling/bram_writer.vhd DataHandler/imu_sample_cdc.vhd DataHandler/MUX_3_to_1.vhd
+} {
     add_files -norecurse [file join $src $f]
 }
 add_files -fileset constrs_1 -norecurse [glob -directory $src *.xdc]
 update_compile_order -fileset sources_1
 
-foreach design {IMU_Data_fetcher DataHandler bramHandling ps_side IMU_data_transmitter} {
-    set path [file join $src $design.tcl]
-    if {$design ne "IMU_data_transmitter"} {set path [file join $src $design $design.tcl]}
-    set fd [open $path r]
-    set script [read $fd]
-    close $fd
-    regsub -line {^set scripts_vivado_version [0-9]+\.[0-9]+} $script "set scripts_vivado_version $release" script
-    eval $script
-    set bd [get_files -quiet */$design.bd]
-    if {[llength $bd] != 1} {error "Failed to create $design"}
-    current_bd_design $design
-    validate_bd_design
-    save_bd_design
+foreach path {
+    IMU_Data_fetcher/IMU_Data_fetcher.tcl DataHandler/DataHandler.tcl
+    bramHandling/bramHandling.tcl ps_side/ps_side.tcl IMU_data_transmitter.tcl
+} {
+    source [file join $src $path]
 }
 set top [get_files -quiet */IMU_data_transmitter.bd]
 add_files -norecurse [make_wrapper -files $top -top]
@@ -42,11 +37,9 @@ set_property top IMU_data_transmitter_wrapper [get_filesets sources_1]
 update_compile_order -fileset sources_1
 generate_target all $top
 set tb [file join $src sim tb_datahandler.vhd]
-if {[file exists $tb]} {
-    add_files -fileset sim_1 -norecurse $tb
-    set_property FILE_TYPE {VHDL 2008} [get_files $tb]
-    set_property top tb_datahandler [get_filesets sim_1]
-}
+add_files -fileset sim_1 -norecurse $tb
+set_property FILE_TYPE {VHDL 2008} [get_files $tb]
+set_property top tb_datahandler [get_filesets sim_1]
 if {$build eq "1"} {
     launch_runs impl_1 -to_step write_bitstream -jobs $::env(IMU_JOBS)
     wait_on_run impl_1

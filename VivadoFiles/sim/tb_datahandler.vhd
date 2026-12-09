@@ -15,6 +15,7 @@
 -- 
 -- Revision:
 -- Revision 0.01 - File Created
+-- Revision 0.02 - Replay the full-rate recorder streams and check BRAM readback.
 -- Additional Comments:
 -- Needs the simulation models of the DataHandler_inst_0 and bramHandling_inst_0 block designs and the vector file
 -- VECTOR_FILE (pipeline_vectors.txt, made by PCFiles/dataset/testDataHandler.py).
@@ -33,12 +34,10 @@ use std.textio.all;
 use std.env.all;
 
 entity tb_datahandler is
-    generic (
-        VECTOR_FILE : string := "pipeline_vectors.txt"
-    );
 end tb_datahandler;
 
 architecture Behavioral of tb_datahandler is
+    constant VECTOR_FILE : string := "pipeline_vectors.txt";
     -- Block designs under test
     component DataHandler_inst_0 is
         port (
@@ -47,9 +46,7 @@ architecture Behavioral of tb_datahandler is
             activate : in std_logic;
             sel : in std_logic_vector(1 downto 0);
             data_out : out std_logic_vector(95 downto 0);
-            data_ready : out std_logic;
-            nn_data : out std_logic_vector(95 downto 0);
-            nn_valid : out std_logic
+            data_ready : out std_logic
         );
     end component;
     component bramHandling_inst_0 is
@@ -75,9 +72,8 @@ architecture Behavioral of tb_datahandler is
     signal raw : std_logic_vector(95 downto 0) := (others => '0');
     -- Filter selection of the first copy (the second one is fixed to IIR)
     signal sel_fir : std_logic_vector(1 downto 0) := "00";
-    -- Outputs of both copies: recorder stream (data_out) and NN stream (nn_data)
-    signal fir, iir, fir_nn, iir_nn : std_logic_vector(95 downto 0);
-    signal fir_valid, iir_valid, fir_nn_valid, iir_nn_valid : std_logic;
+    signal fir, iir : std_logic_vector(95 downto 0);
+    signal fir_valid, iir_valid : std_logic;
 begin
     -- 125 MHz system clock, 50 MHz PS clock. The fetch clock (5.2 MHz) only runs when reset is released.
     clk <= not clk after 4 ns;
@@ -86,11 +82,9 @@ begin
 
     -- Two copies of the DataHandler with the same input: one with FIR (raw bypass while the compensation starts), one with IIR
     fir_path : DataHandler_inst_0
-        port map(fetch_clk, clk, rst, raw, activate, sel_fir,
-                 fir, fir_valid, fir_nn, fir_nn_valid);
+        port map(fetch_clk, clk, rst, raw, activate, sel_fir, fir, fir_valid);
     iir_path : DataHandler_inst_0
-        port map(fetch_clk, clk, rst, raw, activate, "10",
-                 iir, iir_valid, iir_nn, iir_nn_valid);
+        port map(fetch_clk, clk, rst, raw, activate, "10", iir, iir_valid);
 
     -- The BRAM recorder stores the stream of the FIR copy; the PS port reads it back
     recorder : bramHandling_inst_0
@@ -103,11 +97,10 @@ begin
         -- Stimulus and checks
         file vectors : text open read_mode is VECTOR_FILE;
         variable l : line;
-        variable x, expected_fir, expected_iir, expected_fir_nn, expected_iir_nn :
-            std_logic_vector(95 downto 0);
-        variable valid, retain : integer;
-        variable n, filtered, decimated, raw_count : natural := 0;
-        variable f_count, i_count, fn_count, in_count : natural;
+        variable x, expected_fir, expected_iir : std_logic_vector(95 downto 0);
+        variable valid : integer;
+        variable n, filtered, raw_count : natural := 0;
+        variable f_count, i_count : natural;
         variable cycles, addr : natural;
         variable recorded : std_logic_vector(95 downto 0);
         -- check_word: read one BRAM word on the PS port and compare it (a read takes two PS clocks)
@@ -130,15 +123,12 @@ begin
         rst <= '0';
         wait for 20 us;
         while not endfile(vectors) loop
-            -- One vector per input sample
+            -- The trailing fields are for the gesture capture bench.
             readline(vectors,l);
             hread(l,x);
             read(l,valid);
-            read(l,retain);
             hread(l,expected_fir);
             hread(l,expected_iir);
-            hread(l,expected_fir_nn);
-            hread(l,expected_iir_nn);
 
             if valid = 1 then
                 -- The last startup input performs extra gravity normalization.
@@ -160,7 +150,7 @@ begin
             wait until rising_edge(fetch_clk);
 
             -- Run the clocks and compare every output pulse with the expected value
-            f_count := 0; i_count := 0; fn_count := 0; in_count := 0;
+            f_count := 0; i_count := 0;
             for k in 1 to cycles loop
                 wait until rising_edge(clk);
                 if fir_valid = '1' then
@@ -176,24 +166,12 @@ begin
                     assert valid = 1 and iir = expected_iir
                         report "IIR mismatch at sample " & integer'image(n) severity failure;
                 end if;
-                if fir_nn_valid = '1' then
-                    fn_count := fn_count + 1;
-                    assert retain = 1 and fir_nn = expected_fir_nn
-                        report "FIR NN mismatch at sample " & integer'image(n) severity failure;
-                end if;
-                if iir_nn_valid = '1' then
-                    in_count := in_count + 1;
-                    assert retain = 1 and iir_nn = expected_iir_nn
-                        report "IIR NN mismatch at sample " & integer'image(n) severity failure;
-                end if;
             end loop;
 
-            -- One recorder sample per input; IIR only for valid samples; NN streams only for kept samples
+            -- One recorder sample per input. IIR follows compensation validity.
             assert f_count = 1 and i_count = valid
                 report "Missing or duplicate recorder sample " & integer'image(n) &
                     " (FIR=" & integer'image(f_count) & ", IIR=" & integer'image(i_count) & ")" severity failure;
-            assert fn_count = retain and in_count = retain
-                report "Missing or duplicate NN sample " & integer'image(n) severity failure;
             -- BRAM: the counter and the three words of the recorded sample
             if valid = 0 then recorded := x; else recorded := expected_fir; end if;
             addr := 4 + 12 * (n mod 512);
@@ -204,15 +182,14 @@ begin
 
             n := n + 1;
             filtered := filtered + valid;
-            decimated := decimated + retain;
             raw_count := raw_count + 1 - valid;
-            if n mod 256 = 0 or (valid = 1 and (filtered = 1 or filtered mod 16 = 0)) then
+            if n mod 256 = 0 or (valid = 1 and filtered = 1) then
                 report "Replayed " & integer'image(n) & " samples";
             end if;
         end loop;
         report "PASS: " & integer'image(n) & " input samples; " &
             integer'image(raw_count) & " raw bypass; " & integer'image(filtered) &
-            " samples per filter; " & integer'image(decimated) & " NN samples per filter; all BRAM readbacks matched";
+            " samples per filter; all BRAM readbacks matched";
         finish;
         wait;
     end process;

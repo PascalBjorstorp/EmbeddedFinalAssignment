@@ -38,21 +38,19 @@ foreach {out in} {clk_out fetch_clk dataOUT data_in dataReady activate} {
 foreach port {sample_data sample_valid} {
     connect_bd_net [get_bd_pins DataHandler_0/$port] [get_bd_pins bramHandling_0/$port] [get_bd_pins Inference_0/$port]
 }
-connect_bd_net [get_bd_pins DataHandler_0/sample_reset] [get_bd_pins bramHandling_0/rst]
-connect_bd_net [get_bd_pins DataHandler_0/sample_reset] [get_bd_pins Inference_0/rst]
+connect_bd_net [get_bd_pins DataHandler_0/sample_reset] [get_bd_pins bramHandling_0/rst] [get_bd_pins Inference_0/rst]
 foreach port {commit_valid commit_count result_bits result_sequence result_publish} {
     connect_bd_net [get_bd_pins Inference_0/$port] [get_bd_pins bramHandling_0/$port]
 }
 # The first real RM, with the same boundary for all future networks.
 set network [create_bd_cell -type container -reference GeoCNN NeuralNetwork_0]
-set_property -dict [list CONFIG.ACTIVE_SIM_BD GeoCNN.bd CONFIG.ACTIVE_SYNTH_BD GeoCNN.bd CONFIG.ENABLE_DFX 1 CONFIG.LIST_SIM_BD GeoCNN.bd CONFIG.LIST_SYNTH_BD GeoCNN.bd CONFIG.LOCK_PROPAGATE 0] $network
+set_property -dict [list CONFIG.ACTIVE_SIM_BD GeoCNN.bd CONFIG.ACTIVE_SYNTH_BD GeoCNN.bd CONFIG.ENABLE_DFX 1 CONFIG.LIST_SIM_BD GeoCNN.bd:CNN_NN.bd:SNN_NN.bd CONFIG.LIST_SYNTH_BD GeoCNN.bd:CNN_NN.bd:SNN_NN.bd CONFIG.LOCK_PROPAGATE 0] $network
 set_property SELECTED_SIM_MODEL rtl $network
 connect_bd_net [get_bd_ports sysclk] [get_bd_pins NeuralNetwork_0/clk]
 foreach p {icap_clk rst_n icap_rst_n} {
     connect_bd_net [get_bd_pins ps_side_0/$p] [get_bd_pins DFX_0/$p]
 }
-# The network is free running: samples and classes go straight to the partition, only ready and result_valid pass
-# dfx_control, which holds the partition in reset while it is not coupled (cfg_ready low).
+# Only ready and result_valid pass through DFX isolation.
 foreach p {data valid} {
     connect_bd_net [get_bd_pins Inference_0/nn_$p] [get_bd_pins NeuralNetwork_0/nn_$p]
 }
@@ -61,7 +59,15 @@ foreach p {ready result_valid} {
     connect_bd_net [get_bd_pins NeuralNetwork_0/nn_$p] [get_bd_pins DFX_0/rp_$p]
     connect_bd_net [get_bd_pins DFX_0/nn_$p] [get_bd_pins Inference_0/nn_$p]
 }
-connect_bd_net [get_bd_pins DFX_0/cfg_ready] [get_bd_pins Inference_0/cfg_ready] [get_bd_pins NeuralNetwork_0/rst_n]
+# Reset the free-running RM with the runner to discard a partial window.
+foreach {cell operation} {capture_reset_n not network_reset_n and} {
+    create_bd_cell -type inline_hdl -vlnv xilinx.com:inline_hdl:ilvector_logic:1.0 $cell
+    set_property -dict [list CONFIG.C_OPERATION $operation CONFIG.C_SIZE 1] [get_bd_cells $cell]
+}
+connect_bd_net [get_bd_pins DataHandler_0/sample_reset] [get_bd_pins capture_reset_n/Op1]
+connect_bd_net [get_bd_pins capture_reset_n/Res] [get_bd_pins network_reset_n/Op1]
+connect_bd_net [get_bd_pins DFX_0/cfg_ready] [get_bd_pins Inference_0/cfg_ready] [get_bd_pins network_reset_n/Op2]
+connect_bd_net [get_bd_pins network_reset_n/Res] [get_bd_pins NeuralNetwork_0/rst_n]
 foreach p {cfg_request cfg_target cfg_done} {
     connect_bd_net [get_bd_pins Inference_0/$p] [get_bd_pins DFX_0/$p]
 }

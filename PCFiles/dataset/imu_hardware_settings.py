@@ -1,5 +1,4 @@
-"""Use the saved DataHandler configuration, with portable VHDL defaults."""
-import json
+"""Read decimation, window length and normalization from the gesture RTL."""
 import re
 from pathlib import Path
 
@@ -11,11 +10,7 @@ DEFAULT_PROJECT = ROOT / "Vivado/IMU_data_transmitter/Vivado.xpr"
 CHANNELS = ("ax", "ay", "az", "gx", "gy", "gz")
 
 
-def data_handler_bd(project=DEFAULT_PROJECT):
-    return project.parent / f"{project.stem}.srcs/sources_1/bd/DataHandler/DataHandler.bd"
-
-
-def vhdl_defaults(path):
+def vhdl_settings(path):
     source = re.sub(r"--[^\n]*", "", path.read_text())
     return {
         name.upper(): int(value.replace("_", ""))
@@ -25,18 +20,10 @@ def vhdl_defaults(path):
     }
 
 
-def hardware_settings(project=DEFAULT_PROJECT):
-    path = data_handler_bd(project)
-    components = json.loads(path.read_text())["design"]["components"] if path.is_file() else {}
-    decimator = vhdl_defaults(VIVADO_FILES / "DataHandler/Decimation.vhd")
-    normalizer = vhdl_defaults(VIVADO_FILES / "DataHandler/Normalization.vhd")
-    for cell, defaults in (("Decimation", decimator), ("Normalization", normalizer)):
-        parameters = components.get(cell, {}).get("parameters", {})
-        for name in defaults.keys() & parameters.keys():
-            defaults[name] = int(parameters[name]["value"])
-
-    decimation = decimator["FACTOR"]
-    window = vhdl_defaults(VIVADO_FILES / "Inference/window.vhd")["G_WINDOW_SIZE"]
+def hardware_settings():
+    decimation = vhdl_settings(VIVADO_FILES / "DataHandler/Decimation.vhd")["FACTOR"]
+    window = vhdl_settings(VIVADO_FILES / "Inference/network_runner.vhd")["WINDOW_SIZE"]
+    normalizer = vhdl_settings(VIVADO_FILES / "DataHandler/Normalization.vhd")
     mu = np.array([normalizer[f"MU_{ch.upper()}"] for ch in CHANNELS], dtype=np.int64)
     k = np.array([normalizer[f"K_{ch.upper()}"] for ch in CHANNELS], dtype=np.int64)
     return decimation, window, mu, k

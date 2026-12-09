@@ -96,17 +96,9 @@ class Decoder:
         return frames
 
 
-def add_serial_arguments(parser):
-    """Common serial options for the recorder and live plotter."""
-    parser.add_argument("--port", default="/dev/ttyUSB1", help="Serial device")
-    parser.add_argument("--baud", type=int, default=DEFAULT_BAUD, help="Baud rate")
-    parser.add_argument("--sample-rate", type=float, default=None,
-                        help="Override measured sample rate in Hz (default: automatic)")
-
-
-def open_serial(serial, args):
-    """Open the same 8N1 link for both PC programs."""
-    return serial.Serial(args.port, args.baud, timeout=0, exclusive=True)
+def open_serial(serial, port):
+    """Open the 4 Mbaud 8N1 link of the CRC firmware."""
+    return serial.Serial(port, DEFAULT_BAUD, timeout=0, exclusive=True)
 
 
 def measure_sample_rate(port, duration=2.0, timeout=8.0):

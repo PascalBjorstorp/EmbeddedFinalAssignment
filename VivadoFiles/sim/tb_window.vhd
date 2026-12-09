@@ -15,6 +15,7 @@
 --
 -- Revision:
 -- Revision 0.01 - File Created
+-- Revision 0.02 - Fix the number of windows checked by each test case.
 -- Additional Comments:
 -- Three configurations (window/stride/passes/buffer): 8/3/2/16, 5/1/1/8 (the defaults of stride and passes) and 6/6/3/6
 -- (the buffer is only as large as the window). The output stalls for 300 clocks first, so the buffer fills up and the
@@ -30,12 +31,12 @@ use std.env.all;
 
 -- One configuration of imu_window with its driver and checker.
 entity window_case is
-    generic (WINDOW, STRIDE, PASSES, DEPTH : positive;
-             WINDOWS : positive);  -- windows to check
+    generic (WINDOW, STRIDE, PASSES, DEPTH : positive);
     port (clk : in std_logic; done : out boolean := false);
 end entity;
 
 architecture test of window_case is
+    constant WINDOWS : positive := 40;
     signal rst : std_logic := '1';
     signal data_in, data_out : std_logic_vector(15 downto 0);
     signal valid_in, ready_in, valid_out, ready_out : std_logic;
@@ -89,9 +90,9 @@ architecture test of tb_window is
     signal done : boolean_vector(0 to 2);
 begin
     clk <= not clk after 4 ns;
-    case_a : entity work.window_case generic map (8, 3, 2, 16, 40) port map (clk, done(0));
-    case_b : entity work.window_case generic map (5, 1, 1, 8, 40) port map (clk, done(1));
-    case_c : entity work.window_case generic map (6, 6, 3, 6, 40) port map (clk, done(2));
+    case_a : entity work.window_case generic map (8, 3, 2, 16) port map (clk, done(0));
+    case_b : entity work.window_case generic map (5, 1, 1, 8) port map (clk, done(1));
+    case_c : entity work.window_case generic map (6, 6, 3, 6) port map (clk, done(2));
     process
     begin
         wait until done = (true, true, true) for 1 ms;

@@ -4,10 +4,10 @@ import argparse
 import shutil
 import subprocess
 
+from testDataHandler import DEFAULT_CAL, DEFAULT_DATA, acquisition_cores, vectors
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-from testDataHandler import DEFAULT_CAL, DEFAULT_DATA, vectors
-from xml.etree import ElementTree
 
 
 def main():
@@ -20,7 +20,7 @@ def main():
     run = out / "test_pipeline"
     run.mkdir(parents=True, exist_ok=True)
     project = out / "VivadoIntegration.xpr"
-    vectors(DEFAULT_DATA, DEFAULT_CAL, run, args.samples, project).replace(run/"capture_vectors.txt")
+    vectors(DEFAULT_DATA, DEFAULT_CAL, run, args.samples).replace(run/"capture_vectors.txt")
     bd = out / "VivadoIntegration.gen/sources_1/bd/GestureIntegration/bd"
     ip = bd / "DataHandler_parallel_inst_0/ip"
     bram_ip = bd / "bramHandling_gesture_inst_0/ip"
@@ -28,19 +28,14 @@ def main():
             ROOT / "VivadoFiles/DataHandler/Decimation.vhd", ROOT / "VivadoFiles/bramHandling/bram_writer.vhd"]
     vhdl += sorted(ip.glob("*/hdl/ip/*/sim/*.vhd"))
     for name in ("FIR", "IIR"):
-        vhdl += sorted(ip.glob(f"DataHandler_parallel_inst_0_{name}_0/sim/*.vhd"))
+        vhdl += sorted(ip.glob(f"*/sim/DataHandler_parallel_inst_0_{name}_0.vhd"))
     vhdl += [ROOT / "VivadoFiles/sim/tb_capture_pipeline.vhd"]
-    repos = [Path(opt.attrib["Val"].replace("$PPRDIR", str(out)))
-             for opt in ElementTree.parse(project).iter("Option") if opt.get("Name") == "IPRepoPath"]
-    cores = [repo/core for repo in repos for core in ("imu_compensate", "FIR_lowpass", "IIR_lowpass")
-             if (repo/core/"component.xml").is_file()]
-    if len(cores) != 3:
-        raise ValueError(f"Expected three acquisition IP cores in {project}")
-    verilog = sorted(p for core in cores for p in (core/"hdl/verilog").glob("*.v"))
-    verilog += sorted(bram_ip.glob("bramHandling_gesture_inst_0_ring_mem_0/sim/*.v"))
+    cores = acquisition_cores(project)
+    verilog = sorted(p for core in cores for p in core.glob("*.v"))
+    verilog += sorted(bram_ip.glob("*/sim/bramHandling_gesture_inst_0_ring_mem_0.v"))
     bin_dir = args.vivado.resolve().parent
     verilog += [bin_dir.parent/"data/verilog/src/glbl.v"]
-    for p in (p for core in cores for p in (core/"hdl/verilog").glob("*.dat")):
+    for p in (p for core in cores for p in core.glob("*.dat")):
         shutil.copyfile(p, run/p.name)
     def call(tool, *params):
         log = run / (tool+".log")

@@ -1,5 +1,4 @@
-# First real reconfigurable module: geometry_features -> geometry_cnn. The boundary is the free running ready/valid stream
-# of the HLS cores: the samples in, the class and its valid pulse out, and the reset (low) from dfx_control.
+# Default RM: geometry_features feeds geometry_cnn on a free-running ready/valid stream.
 create_bd_design GeoCNN
 current_bd_design GeoCNN
 create_bd_port -dir I -type clk clk

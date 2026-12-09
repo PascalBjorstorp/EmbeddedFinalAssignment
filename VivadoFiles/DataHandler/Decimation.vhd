@@ -15,6 +15,7 @@
 -- 
 -- Revision:
 -- Revision 0.01 - File Created
+-- Revision 0.02 - Fix 16x decimation and pass the 320-bit tuple on the valid edge.
 -- Additional Comments:
 -- data_ready is a one clock pulse, high together with the new data_out.
 -- data_out holds the last kept sample between the pulses.
@@ -28,46 +29,36 @@ library ieee;
 use ieee.std_logic_1164.all;
 
 entity decimator is
-    generic (
-        FACTOR : positive := 16;  -- keep one sample out of FACTOR
-        DATA_WIDTH : positive := 96  -- width of one sample
-    );
     port (
         -- clock and reset
         clk        : in  std_logic;
         rst        : in  std_logic;  -- synchronous, active high
 
         -- input
-        data_in    : in  std_logic_vector(DATA_WIDTH-1 downto 0);
+        data_in    : in  std_logic_vector(319 downto 0);
         activate   : in  std_logic;  -- data_in holds a new valid sample
 
         -- output
-        data_out   : out std_logic_vector(DATA_WIDTH-1 downto 0); -- the last kept sample
-        data_ready : out std_logic  -- one clock pulse: data_out is a new sample
+        data_out   : out std_logic_vector(319 downto 0);
+        data_ready : out std_logic  -- data_out carries a new retained sample
     );
 end decimator;
 
 architecture Behavioral of decimator is
-    signal count : natural range 0 to FACTOR-1 := 0;  -- valid samples seen since the last kept one
+    constant FACTOR : positive := 16;
+    signal count : natural range 0 to FACTOR-1 := 0;
 begin
-    -- Counts the valid samples. Sample 0 of every FACTOR is passed on, the others are skipped.
+    data_out <= data_in;
+    data_ready <= '1' when rst = '0' and activate = '1' and count = 0 else '0';
+
     process(clk)
     begin
         if rising_edge(clk) then
-            data_ready <= '0';
             if rst = '1' then
                 count <= 0;
-                data_out <= (others => '0');
             elsif activate = '1' then
-                if count = 0 then  -- keep this sample
-                    data_out <= data_in;
-                    data_ready <= '1';
-                end if;
-                if count = FACTOR-1 then  -- wrap around after the last skipped sample
-                    count <= 0;
-                else
-                    count <= count + 1;
-                end if;
+                if count = FACTOR-1 then count <= 0;
+                else count <= count + 1; end if;
             end if;
         end if;
     end process;

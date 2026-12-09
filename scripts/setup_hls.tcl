@@ -1,61 +1,44 @@
-# Build an HLS core from the tracked sources into a shared IP repository.
+# Build one HLS core ($IMU_HLS_CORE): C simulation against its vectors, synthesis, IP export to $IMU_BUILD_DIR/ip.
 set root [file dirname [file dirname [file normalize [info script]]]]
 set out [file normalize $::env(IMU_BUILD_DIR)]
 set core $::env(IMU_HLS_CORE)
-if {$core ni {imu_compensate FIR_lowpass IIR_lowpass geometry_features geometry_cnn direct_cnn}} {error "Unknown HLS core: $core"}
-if {$core eq "direct_cnn"} {
-    set src [file join $root VitisFiles hls CNN_direct]
-} else {
-    set src [file join $root VitisFiles hls $core]
+# core -> source folder, input and expected C-sim vectors, testbench files, compiler flags (no vectors: no C-sim)
+set cores {
+    imu_compensate    {imu_compensate test_data/imu_comp_in.txt test_data/imu_comp_expected.txt tb_imu_compensate.cpp {}}
+    FIR_lowpass       {FIR_lowpass test_data/fir_in.txt test_data/fir_expected.txt ../tb_lowpass.cpp -DFILTER=FIR_lowpass}
+    IIR_lowpass       {IIR_lowpass test_data/iir_in.txt test_data/iir_expected.txt ../tb_lowpass.cpp -DFILTER=IIR_lowpass}
+    geometry_features {geometry_features test_data/features_in.txt test_data/features_expected.txt tb_geometry_features.cpp {}}
+    geometry_cnn      {geometry_cnn test_data/geometry_in.txt test_data/geometry_expected.txt
+                       {tb_geometry_cnn.cpp ../geometry_features/geometry_features.cpp} {}}
+    temporal_cnn      {temporal_cnn test_data/temporal_in.txt test_data/temporal_expected.txt ../tb_window_cnn.cpp -DTOP=temporal_cnn}
+    direct_cnn        {CNN_direct model/validation_input_q12.txt model/validation_expected_fixed.txt ../tb_window_cnn.cpp {-Imodel -DTOP=direct_cnn}}
+    SNN               {SNN {} {} {} {}}
 }
-file mkdir [file join $out hls $core]
-file mkdir [file join $out ip]
+if {![dict exists $cores $core]} {error "Unknown HLS core: $core"}
+lassign [dict get $cores $core] folder input expected testbench flags
+set src [file join $root VitisFiles hls $folder]
+set flags [string map [list -Imodel -I[file join $src model]] $flags]
+set vectors {}
+if {$input ne ""} {set vectors [list [file join $src $input] [file join $src $expected]]}
+foreach f $vectors {if {![file isfile $f]} {error "Missing regression vectors: $f"}}
+# The core's own Vitis component settings: top function, source file, clock uncertainty.
+set fd [open [file join $src hls_config.cfg]]; set cfg [read $fd]; close $fd
+foreach {key var} {syn.top top syn.file source clock_uncertainty uncertainty} {
+    if {![regexp -line "^$key=(.*)$" $cfg -> $var]} {error "$key missing in [file join $src hls_config.cfg]"}
+}
+
+file mkdir [file join $out hls $core] [file join $out ip]
 cd [file join $out hls $core]
 open_project -reset $core
-set_top $core
-if {$core eq "direct_cnn"} {
-    set direct_export [file join $out direct_cnn_hls]
-    foreach required {direct_cnn_constants.h validation_input_q12.txt validation_expected_fixed.txt} {
-        if {![file isfile [file join $direct_export $required]]} {
-            set direct_export [file join $src model]
-            break
-        }
-    }
-    foreach required {direct_cnn_constants.h validation_input_q12.txt validation_expected_fixed.txt} {
-        if {![file isfile [file join $direct_export $required]]} {
-            error "Missing HLS model artifact [file join $direct_export $required]; regenerate it with CNN_direct/direct_cnn_hls_export.py."
-        }
-    }
-    add_files -cflags "-I$direct_export" [file join $src $core.cpp]
-    add_files -tb [file join $src tb_direct_cnn.cpp]
-    set test_input [file join $direct_export validation_input_q12.txt]
-    set test_expected [file join $direct_export validation_expected_fixed.txt]
-    set simulate 1
-} else {
-    add_files [file join $src $core.cpp]
-    set testbench {imu_compensate {tb_imu_compensate.cpp imu_comp} geometry_features {tb_geometry_features.cpp features}
-                   geometry_cnn {tb_geometry_cnn.cpp geometry ../geometry_features/geometry_features.cpp}}
-    set simulate 0
-    if {[dict exists $testbench $core]} {
-        lassign [dict get $testbench $core] test_source prefix test_extra
-        set test_input [file join $src test_data ${prefix}_in.txt]
-        set test_expected [file join $src test_data ${prefix}_expected.txt]
-        if {![file isfile $test_input] || ![file isfile $test_expected]} {
-            error "Missing regression vectors for $core"
-        }
-        add_files -tb [file join $src $test_source]
-        foreach extra $test_extra {add_files -tb [file join $src $extra]}
-        set simulate 1
-    }
-}
+set_top $top
+add_files -cflags $flags [file join $src $source]
+foreach f $testbench {add_files -tb -cflags $flags [file join $src $f]}
 open_solution -reset solution1 -flow_target vivado
 set_part xc7z020clg400-1
 create_clock -period 8 -name default
-set_clock_uncertainty 12%
+set_clock_uncertainty $uncertainty
 config_rtl -reset state -reset_level high
-if {$simulate} {
-    csim_design -argv "\"$test_input\" \"$test_expected\""
-}
+if {[llength $vectors]} {csim_design -argv "\"[lindex $vectors 0]\" \"[lindex $vectors 1]\""}
 csynth_design
 export_design -format ip_catalog
 set dest [file join $out ip $core]

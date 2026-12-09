@@ -3,7 +3,6 @@ from pathlib import Path
 import os
 import shutil
 import struct
-import json
 import vitis
 
 here = Path(__file__).resolve().parent
@@ -11,12 +10,9 @@ out = Path(os.environ.get("INTEGRATION_BUILD_DIR", here.parent/"Vivado/GestureIn
 workspace = Path(os.environ.get("INTEGRATION_VITIS_DIR", here.parent/"VitisFiles/GestureIntegration")).resolve()
 xsa = out/"GestureIntegration.xsa"
 domain = "standalone_ps7_cortexa9_0"
-bd = out/"VivadoIntegration.srcs/sources_1/bd/Inference/Inference.bd"
-if workspace.exists() or not xsa.is_file() or not bd.is_file():
+if workspace.exists() or not xsa.is_file():
     raise RuntimeError(f"Existing workspace or missing generated hardware: {workspace}, {out}")
-parameters = json.loads(bd.read_text())["design"]["components"]["Scheduler"].get("parameters", {})
-geo_only = str(parameters.get("GEO_TEST", {}).get("value", "false")).lower() in ("true", "1")
-names = ("geo",) if geo_only else ("geo", "direct", "snn")
+names = ("geo", "direct", "snn")   # DFX trigger IDs 0, 1, 2
 partials = {}
 for name in names:
     data = (out/f"{name}.bin").read_bytes()

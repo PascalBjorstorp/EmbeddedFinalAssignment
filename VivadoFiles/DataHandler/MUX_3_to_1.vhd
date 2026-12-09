@@ -14,6 +14,7 @@
 -- 
 -- Revision:
 -- Revision 0.01 - File Created
+-- Revision 0.02 - Remove the unused filtered-only valid output.
 -- Additional Comments:
 -- sel = SW1 & SW0: 01 FIR, 10 IIR, anything else Raw (both switches off, or both on).
 -- filtered_ready is high only when the FIR or IIR stream is selected and ready.
@@ -37,8 +38,7 @@ entity MUX_3_to_1 is
 
         -- the selected stream
         data_out       : out STD_LOGIC_VECTOR(95 downto 0);
-        data_ready_out : out STD_LOGIC;
-        filtered_ready : out STD_LOGIC                           -- the selected stream is a filtered one and is ready
+        data_ready_out : out STD_LOGIC
     );
 end MUX_3_to_1;
 
@@ -47,5 +47,4 @@ begin
     -- Combinational selection of the stream and its ready flag: SW0 on FIR, SW1 on IIR, else Raw.
     data_out       <= data_in2 when sel = "01" else data_in3 when sel = "10" else data_in1;
     data_ready_out <= data_ready2 when sel = "01" else data_ready3 when sel = "10" else data_ready1;
-    filtered_ready <= data_ready2 when sel = "01" else data_ready3 when sel = "10" else '0';
 end Behavioral;

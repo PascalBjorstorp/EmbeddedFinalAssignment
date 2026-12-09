@@ -15,6 +15,7 @@
 -- 
 -- Revision:
 -- Revision 0.01 - File Created
+-- Revision 0.02 - Fix the divider frequencies to the board and SPI clocks.
 -- Additional Comments:
 -- out_clk toggles every MAIN_CLK_FREQ / (2 * DESIRED_FREQ) input clocks (integer division).
 -- The reset is asynchronous for the user, but released in step with clk (xpm_cdc_async_rst). out_clk is low in reset.
@@ -27,10 +28,6 @@ library xpm;
 use xpm.vcomponents.all;
 
 entity clock_div is
-    generic(
-        DESIRED_FREQ : integer := 2;                              -- Desired output frequency in Hz
-        MAIN_CLK_FREQ : integer := 100_000_000                    -- Frequency of clk in Hz
-    );
     Port ( clk : in STD_LOGIC;                                    -- input clock
            rst : in STD_LOGIC;                                    -- reset, active high
            out_clk : out STD_LOGIC);                              -- divided clock
@@ -38,6 +35,8 @@ end clock_div;
 
 
 architecture Behavioral of clock_div is
+    constant DESIRED_FREQ : positive := 5_000_000;
+    constant MAIN_CLK_FREQ : positive := 125_000_000;
     constant DIV_FACTOR : integer := MAIN_CLK_FREQ / (2 * DESIRED_FREQ); -- Divide by 2 for 50% duty cycle
     signal counter : natural range 0 to DIV_FACTOR-1 := 0;          -- input clocks since out_clk toggled
     signal local_rst : std_logic;                                   -- reset released in step with clk

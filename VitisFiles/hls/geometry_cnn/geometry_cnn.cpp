@@ -6,6 +6,18 @@
 
 #include "geometry_cnn_constants.h"
 
+#define SEQUENTIAL _Pragma("HLS PIPELINE off")              // iterations one after the other
+#define PRODUCT_PER_CLOCK _Pragma("HLS PIPELINE II=1")      // multiply-accumulate loops: one product per clock
+
+// One product on one DSP48E1: 25 x 18 bit signed (wider operand first), three-cycle latency, a new product every clock.
+static ap_int<43> multiply(ap_int<25> a, ap_int<18> b) {
+#pragma HLS INLINE off
+#pragma HLS PIPELINE II=1
+    ap_int<43> product = a * b;
+#pragma HLS BIND_OP variable=product op=mul impl=dsp latency=3
+    return product;
+}
+
 static const int FEATURE_POINTS = 16;                       // length of every network channel
 static const int CHORD_CHANNELS = 4;                        // chord lags 1, 2, 4, 8
 static const int FEATURE_CHANNELS = 6;                      // the four chord channels, length, closure
@@ -16,20 +28,7 @@ static const int HIDDEN_NEURONS = 16;
 static const int CLASSES = 5;
 static const int ACTIVATION_MAX = 16383;                    // activations are 14 bit unsigned
 
-// Loops whose iterations do not overlap, and the loops of products (the multiply-accumulates): those take one product per clock.
-#define SEQUENTIAL _Pragma("HLS PIPELINE off")
-#define PRODUCT_PER_CLOCK _Pragma("HLS PIPELINE II=1")
-
 // STAGE 1: NETWORK INPUT
-// Shared DSP48E1: 25 x 18 bit signed, three-cycle latency, one product per clock.
-static ap_int<43> multiply(ap_int<25> a, ap_int<18> b) {
-#pragma HLS INLINE off
-#pragma HLS PIPELINE II=1
-    ap_int<43> product = a * b;
-#pragma HLS BIND_OP variable=product op=mul impl=dsp latency=3
-    return product;
-}
-
 // (feature * scale >> shift) - offset, clipped to +-10 (Q.10): the network input of one channel
 static ap_int<15> standardise(ap_uint<27> feature, int channel) {
 #pragma HLS INLINE
@@ -106,10 +105,10 @@ static void pool(const ap_uint<14> input[CONV_CHANNELS][FEATURE_POINTS], ap_uint
     }
 }
 
-// Dense layer with ReLU
-template <int INPUTS, int OUTPUTS, int SHIFT, typename Weight, typename Bias>
+// Dense layer: with SHIFT > 0 ReLU + requantise to 14 bit, with SHIFT = 0 the raw accumulators (the logits)
+template <int INPUTS, int OUTPUTS, int SHIFT, typename Weight, typename Bias, typename Output>
 static void dense(const Weight weight[OUTPUTS][INPUTS], const Bias bias[OUTPUTS], const ap_uint<14> input[INPUTS],
-                  ap_uint<14> output[OUTPUTS]) {
+                  Output output[OUTPUTS]) {
 #pragma HLS INLINE
     for (int o = 0; o < OUTPUTS; o++) {
         SEQUENTIAL
@@ -118,21 +117,7 @@ static void dense(const Weight weight[OUTPUTS][INPUTS], const Bias bias[OUTPUTS]
             PRODUCT_PER_CLOCK
             accumulator += multiply(input[n], weight[o][n]);
         }
-        output[o] = activation<SHIFT>(accumulator);
-    }
-}
-
-// Output layer: the logits are the raw accumulators, no ReLU and no shift
-static void logits_layer(const ap_uint<14> input[HIDDEN_NEURONS], ap_int<32> logit[CLASSES]) {
-#pragma HLS INLINE
-    for (int o = 0; o < CLASSES; o++) {
-        SEQUENTIAL
-        ap_int<40> accumulator = DENSE2_BIAS[o];
-        for (int n = 0; n < HIDDEN_NEURONS; n++) {
-            PRODUCT_PER_CLOCK
-            accumulator += multiply(input[n], DENSE2_WEIGHT[o][n]);
-        }
-        logit[o] = accumulator;
+        output[o] = SHIFT ? Output(activation<SHIFT ? SHIFT : 1>(accumulator)) : Output(accumulator);
     }
 }
 
@@ -172,7 +157,7 @@ void geometry_cnn(hls::stream<ap_uint<27> > &features, ap_uint<3> &predicted) {
     convolution<CONV_CHANNELS, CONV2_SHIFT>(CONV2_WEIGHT, CONV2_BIAS, conv1, conv2);
     pool(conv2, pooled);
     dense<POOLED_VALUES, HIDDEN_NEURONS, DENSE1_SHIFT>(DENSE1_WEIGHT, DENSE1_BIAS, pooled, hidden);
-    logits_layer(hidden, logit);
+    dense<HIDDEN_NEURONS, CLASSES, 0>(DENSE2_WEIGHT, DENSE2_BIAS, hidden, logit);
 
     predicted = best_class(logit);
 }

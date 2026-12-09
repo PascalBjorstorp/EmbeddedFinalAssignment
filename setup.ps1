@@ -8,14 +8,14 @@ $ErrorActionPreference = "Stop"
 
 function Show-Usage {
     @"
-Usage: .\setup.ps1 [all|quick|vivado|hardware|software|check]
+Usage: .\setup.ps1 [all|vivado|hardware|software|check]
   all       Rebuild FPGA hardware and Vitis application (default)
-  quick     Alias for all (build matching hardware and software)
   vivado    Recreate Vivado project only
   hardware  Recreate Vivado project, build bitstream and export XSA
   software  Build platform/application from generated or explicitly selected XSA
   check     Detect installed tools without building anything
-Set IMU_BUILD_DIR for a separate output directory (default: .build).
+Set IMU_BUILD_DIR for build artifacts (default: .build).
+The Vivado project is created at Vivado/IMU_data_transmitter.
 "@
 }
 
@@ -91,7 +91,7 @@ if ($Help) {
     exit 0
 }
 
-if ($Mode -notin @("all", "quick", "vivado", "hardware", "software", "check")) {
+if ($Mode -notin @("all", "vivado", "hardware", "software", "check")) {
     [Console]::Error.WriteLine("Unknown mode: $Mode")
     [Console]::Error.WriteLine((Show-Usage))
     exit 2
@@ -140,10 +140,8 @@ try {
     Write-Output "Vitis  $vitisRelease`: $vitis"
     if ($vivadoRelease -eq "2026.1") {
         Write-Output "2026.1 support is experimental; rebuilding hardware with the local toolchain."
-        if ($Mode -eq "quick") { $Mode = "all" }
     }
     if ($Mode -eq "check") { exit 0 }
-    if ($Mode -eq "quick") { $Mode = "all" }
 
     if ($Mode -ne "software" -and (Test-Path -LiteralPath (Join-Path $root "Vivado\IMU_data_transmitter\Vivado.xpr"))) {
         throw "Close Vivado and move the existing Vivado/ folder to a backup before rebuilding."

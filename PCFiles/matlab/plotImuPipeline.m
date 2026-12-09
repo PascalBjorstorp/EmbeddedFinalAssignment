@@ -152,14 +152,14 @@ end
 function nn = readNnSettings(vivadoDir)
 decimator = fileread(fullfile(vivadoDir, 'DataHandler', 'Decimation.vhd'));
 normalizer = fileread(fullfile(vivadoDir, 'DataHandler', 'Normalization.vhd'));
-nn.factor = readVhdlGeneric(decimator, 'FACTOR');
-nn.windowSize = readVhdlGeneric(fileread(fullfile(vivadoDir, 'Inference', 'window.vhd')), 'G_WINDOW_SIZE');
+nn.factor = readVhdlSetting(decimator, 'FACTOR');
+nn.windowSize = readVhdlSetting(fileread(fullfile(vivadoDir, 'Inference', 'network_runner.vhd')), 'WINDOW_SIZE');
 nn.channels = ["AX","AY","AZ","GX","GY","GZ"];
 nn.offset = zeros(1, numel(nn.channels));
 nn.gain = zeros(1, numel(nn.channels));
 for i = 1:numel(nn.channels)
-    nn.offset(i) = readVhdlGeneric(normalizer, "MU_" + nn.channels(i));
-    nn.gain(i) = readVhdlGeneric(normalizer, "K_" + nn.channels(i));
+    nn.offset(i) = readVhdlSetting(normalizer, "MU_" + nn.channels(i));
+    nn.gain(i) = readVhdlSetting(normalizer, "K_" + nn.channels(i));
 end
 end
 
@@ -180,10 +180,10 @@ series.time = (0:nn.windowSize-1).' / series.rate;
 series.windowRows = 1:nn.windowSize;
 end
 
-function value = readVhdlGeneric(source, name)
+function value = readVhdlSetting(source, name)
 pattern = ['\<' char(name) '\>\s*:\s*(?:integer|positive)\s*:=\s*(-?\d[\d_]*)'];
 declaration = regexpi(source, pattern, 'tokens', 'once');
-assert(~isempty(declaration), 'Could not read VHDL generic %s.', name);
+assert(~isempty(declaration), 'Could not read VHDL setting %s.', name);
 value = str2double(erase(declaration{1}, '_'));
 end
 

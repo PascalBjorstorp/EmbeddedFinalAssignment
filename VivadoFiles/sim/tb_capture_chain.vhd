@@ -15,6 +15,7 @@
 -- 
 -- Revision:
 -- Revision 0.01 - File Created
+-- Revision 0.02 - Use the fixed decimator and wire the writer grant.
 -- Additional Comments:
 -- Checks: the join of Raw, FIR and IIR in either order, nothing published before all three have come,
 -- the 16x decimation, the count committed after the payload, the ring wrap (256 samples) and the header
@@ -57,10 +58,10 @@ begin
     -- Device under test: join, decimate, write.
     sync : entity work.filter_sync
         port map(clk,rst,raw_data,fir_data,iir_data,raw_valid,fir_valid,iir_valid,joined,joined_valid,accepted,comp_done,ready);
-    dec : entity work.decimator generic map(FACTOR => 16, DATA_WIDTH => 320)
+    dec : entity work.decimator
         port map(clk,rst,joined,joined_valid,decimated,decimated_valid);
     writer : entity work.bram_writer generic map(BUFFER_SAMPLES => 256, WORDS_PER_SAMPLE => 10, HEADER_BYTES => 64)
-        port map(clk,rst,decimated,decimated_valid,addr,data,en,we);
+        port map(clk,rst,decimated,decimated_valid,addr,data,en,we,'1');
     -- BRAM model: every write of the writer must be a whole aligned word
     process(clk)
     begin

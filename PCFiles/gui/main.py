@@ -14,7 +14,7 @@ import pyqtgraph as pg
 
 from stream import capture_serial
 from recording import (CLASSES, MODES, NETWORKS, UNKNOWN, HISTORY,
-                       ROOT, agreed_events, confirm_all, discover_recordings, load_recording, project)
+                       ROOT, confirm_all, discover_recordings, load_recording, project)
 
 COLORS = ("#8b9bad", "#a78bfa", "#2dd4bf", "#60a5fa", "#f0ac55")
 MODE_COLORS = ("#a9b5c5", "#60a5fa", "#2dd4bf")
@@ -492,15 +492,15 @@ class MainWindow(Q.QMainWindow):
         if self.recording is None:
             return
         ref = (self.ref_net.currentIndex(), self.ref_mode.currentIndex())
-        self.events = agreed_events(self.recording, self.confirmed, self.confirmation_events, *ref)
+        self.events = self.confirmation_events[ref]
         self.gallery.blockSignals(True)
         self.gallery.clear()
-        for i, (index, cls, start) in enumerate(self.events):
+        for i, (index, cls, confirmed_at) in enumerate(self.events):
             item = Q.QListWidgetItem(f"{i+1} · {CLASSES[cls].title()}\n{self.recording.times[index]:.2f} s")
             item.setSizeHint(QtCore.QSize(138, self.gallery_cell_height-4))
             item.setIcon(self.thumbnail(index, cls))
             item.setTextAlignment(QtCore.Qt.AlignmentFlag.AlignHCenter)
-            item.setToolTip(f"Window {index-HISTORY} to {index}; candidate starts at {start}")
+            item.setToolTip(f"Starts at window {index-HISTORY} to {index}; confirmed at window {confirmed_at}")
             self.gallery.addItem(item)
         self.gallery.blockSignals(False)
         self.gallery_info.setText("No confirmed gestures")
@@ -616,8 +616,8 @@ class MainWindow(Q.QMainWindow):
         self.window_info.setText(f"Window {index-HISTORY}–{index}")
         self.window_info.setToolTip(f"147 samples · {t-HISTORY/r.rate:.3f}–{t:.3f} s")
         if row >= 0:
-            _, _, start = self.events[row]
-            self.window_info.setToolTip(self.window_info.toolTip()+f"\nCandidate run starts at {r.times[start]:.3f} s, {index-start} windows earlier")
+            _, _, confirmed_at = self.events[row]
+            self.window_info.setToolTip(self.window_info.toolTip()+f"\nConfirmed at {r.times[confirmed_at]:.3f} s, {confirmed_at-index} windows later; dated back to the start of the run")
         if hasattr(self, "cursor"):
             self.cursor.setPos(t)
         xy = self.get_projection(index)

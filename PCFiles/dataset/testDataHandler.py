@@ -12,7 +12,7 @@ import tempfile
 from xml.etree import ElementTree
 
 from imu_compensator import Compensator, derive, GENERATED, emit_constants
-from imu_hardware_settings import DEFAULT_PROJECT, hardware_settings, normalize_q12
+from imu_hardware_settings import DEFAULT_PROJECT, hardware_settings
 
 ROOT = Path(__file__).resolve().parents[2]
 HLS = ROOT / "VitisFiles/hls"
@@ -46,10 +46,10 @@ def calibration_constants(calibration):
     return c
 
 
-def vectors(dataset, calibration, out, limit, project=DEFAULT_PROJECT):
+def vectors(dataset, calibration, out, limit):
     from filterFixed import fir_filter, iir_filter  # filterFixed imports this module, so not at the top
     c = calibration_constants(calibration)
-    decimation, _, offsets, gains = hardware_settings(project)
+    decimation, _, _, _ = hardware_settings()
     model = Compensator(c)
     raws, compensated = [], []
     with dataset.open() as src:
@@ -82,15 +82,27 @@ def vectors(dataset, calibration, out, limit, project=DEFAULT_PROJECT):
                 fir = [lane[count] for lane in fir_lanes]
                 iir = [lane[count] for lane in iir_lanes]
                 count += 1
-            fir_nn = normalize_q12(fir, offsets, gains)
-            iir_nn = normalize_q12(iir, offsets, gains)
             compensated_word = result if result is not None else [0]*6
-            dst.write(f"{pack(raw)} {valid} {retain} {pack(fir)} {pack(iir)} "
-                      f"{pack(fir_nn)} {pack(iir_nn)} {pack(compensated_word)}\n")
+            dst.write(f"{pack(raw)} {valid} {pack(fir)} {pack(iir)} {retain} {pack(compensated_word)}\n")
             total += 1
     print(f"Reference: {total} raw inputs, {count} filtered samples per filter, "
-          f"{(count+decimation-1)//decimation} NN samples per filter", flush=True)
+          f"{(count+decimation-1)//decimation} gesture capture tuples", flush=True)
     return path
+
+
+def acquisition_cores(project):
+    repositories = [
+        Path(option.attrib["Val"].replace("$PPRDIR", str(project.parent)))
+        for option in ElementTree.parse(project).iter("Option")
+        if option.get("Name") == "IPRepoPath"
+    ]
+    cores = []
+    for name in ("imu_compensate", "FIR_lowpass", "IIR_lowpass"):
+        matches = [repo / name for repo in repositories if (repo / name / "component.xml").is_file()]
+        if len(matches) != 1:
+            raise ValueError(f"Expected one exported {name} core in {project}")
+        cores.append(matches[0] / "hdl/verilog")
+    return cores
 
 
 def simulate(out, vivado, project=DEFAULT_PROJECT):
@@ -102,18 +114,14 @@ def simulate(out, vivado, project=DEFAULT_PROJECT):
 
     bd = project.parent / f"{project.stem}.gen/sources_1/bd/IMU_data_transmitter/bd"
     d, b = bd / "DataHandler_inst_0", bd / "bramHandling_inst_0"
-    repositories = [
-        Path(option.attrib["Val"].replace("$PPRDIR", str(project.parent)))
-        for option in ElementTree.parse(project).iter("Option")
-        if option.get("Name") == "IPRepoPath"
-    ]
+    cores = acquisition_cores(project)
     run = out / "xsim"
     run.mkdir(exist_ok=True)
     if (run / "xsim.dir").exists():
         shutil.rmtree(run / "xsim.dir")
     shutil.copyfile(out / "pipeline_vectors.txt", run / "pipeline_vectors.txt")
-    for repo in repositories:
-        for path in repo.glob("*/hdl/verilog/*.dat"):
+    for core in cores:
+        for path in core.glob("*.dat"):
             shutil.copyfile(path, run / path.name)
 
     def invoke(tool, args, log_name):
@@ -134,24 +142,24 @@ def simulate(out, vivado, project=DEFAULT_PROJECT):
             raise RuntimeError(f"{tool} exited with {code}; see {run / log_name}")
 
     rtl = ROOT / "VivadoFiles"
-    vhdl = [rtl / (f + ".vhd") for f in
-            ("DataHandler/imu_sample_cdc", "DataHandler/Decimation", "DataHandler/Normalization", "bramHandling/bram_writer")]
-    vhdl += sorted((rtl / "DataHandler").glob("MUX_*_to_1.vhd"))
+    vhdl = [rtl / name for name in
+            ("DataHandler/imu_sample_cdc.vhd", "DataHandler/MUX_3_to_1.vhd", "bramHandling/bram_writer.vhd")]
     vhdl += sorted(d.glob("ip/*/hdl/ip/*/sim/*.vhd"))
     vhdl += sorted(d.glob("ip/*/sim/*.vhd")) + sorted(b.glob("ip/*/sim/*.vhd"))
     vhdl += [d / "sim/DataHandler_inst_0.vhd", b / "sim/bramHandling_inst_0.vhd",
              rtl / "sim/tb_datahandler.vhd"]
-    verilog = sorted(path for repo in repositories for path in repo.glob("*/hdl/verilog/*.v"))
+    verilog = sorted(path for core in cores for path in core.glob("*.v"))
     if not verilog:
         raise FileNotFoundError(f"No HLS Verilog in the repositories registered by {project}")
-    verilog += sorted(b.glob("ip/*/sim/*.v")) + [bin_dir.parent / "data/verilog/src/glbl.v"]
+    verilog += sorted(d.glob("ip/*/sim/*.v")) + sorted(b.glob("ip/*/sim/*.v"))
+    verilog += [bin_dir.parent / "data/verilog/src/glbl.v"]
     # The generated filter VHDL scalar/vector interfaces do not bind in XSim.
     # Their equivalent exported Verilog RTL binds correctly.
     invoke("xvhdl", ["-2008", *vhdl], "compile_vhdl.log")
     invoke("xvlog", verilog, "compile_verilog.log")
     libraries = ["xpm", "unisims_ver", "unisim", "unimacro_ver", "secureip"]
     for source in [*vhdl, *verilog]:
-        used = re.findall(r"\b(?:blk_mem_gen|floating_point)_v\d+_\d+_\d+\b",
+        used = re.findall(r"\b(?:blk_mem_gen|floating_point|xlconstant)_v\d+_\d+_\d+(?=\b|_)",
                           source.read_text(errors="replace"), re.I)
         for library in used:
             if library.lower() not in libraries:
@@ -179,7 +187,7 @@ def main():
     out = build / "simulation"
     out.mkdir(parents=True, exist_ok=True)
     project = args.project.resolve()
-    vectors(args.dataset, args.calibration, out, args.samples, project)
+    vectors(args.dataset, args.calibration, out, args.samples)
     if not args.vectors_only:
         simulate(out, args.vivado, project)
 

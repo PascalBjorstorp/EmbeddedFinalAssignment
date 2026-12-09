@@ -6,19 +6,19 @@ target=acquisition
 if [[ "${1:-}" == gesture ]]; then target=gesture; shift; fi
 mode="${1:-all}"
 case "$mode" in
-    all|quick|vivado|hardware|software|check) ;;
+    all|vivado|hardware|software|check) ;;
     -h|--help)
-        echo "Usage: ./setup.sh [gesture] [all|quick|vivado|hardware|software|check]"
-        echo "  gesture   Build the integrated GeoCNN/DFX/GUI hardware (otherwise raw acquisition)"
+        echo "Usage: ./setup.sh [gesture] [all|vivado|hardware|software|check]"
+        echo "  gesture   Build GeoCNN, Direct CNN and SNN integration (default target: acquisition)"
         echo "  all       Rebuild FPGA hardware and Vitis application (default)"
-        echo "  quick     Alias for all (build matching hardware and software)"
         echo "  vivado    Recreate Vivado project only"
         echo "  hardware  Create/implement hardware and export XSA (gesture: can use existing project)"
         echo "  software  Build platform/application from generated or explicitly selected XSA"
         echo "  check     Detect installed tools without building anything"
         echo "Gesture outputs: Vivado/GestureIntegration and VitisFiles/GestureIntegration."
         echo "Set INTEGRATION_BUILD_DIR / INTEGRATION_VITIS_DIR for a separate gesture build."
-        echo "Raw acquisition outputs use IMU_BUILD_DIR (default: .build)."
+        echo "Raw acquisition build artifacts use IMU_BUILD_DIR (default: .build)."
+        echo "The raw Vivado project is created at Vivado/IMU_data_transmitter."
         exit 0 ;;
     *) echo "Unknown mode: $mode" >&2; exit 2 ;;
 esac
@@ -26,8 +26,7 @@ export IMU_BUILD_DIR="$(realpath -m "${IMU_BUILD_DIR:-$root/.build}")"
 if [[ "$target" == gesture ]]; then export IMU_JOBS="${IMU_JOBS:-4}"
 else export IMU_JOBS="${IMU_JOBS:-2}"; fi
 if [[ -n "${IMU_XSA:-}" ]]; then export IMU_XSA="$(realpath -m "$IMU_XSA")"; fi
-# Detect a matching installation, including the two common AMD directory layouts.
-# Prefer explicit paths, then PATH, then standard and home installation folders.
+# Prefer explicit tool paths, then PATH, then AMD installation folders.
 vivado="${VIVADO:-$(command -v vivado || true)}"
 vitis="${VITIS:-$(command -v vitis || true)}"
 if [[ -z "$vivado" || -z "$vitis" ]]; then
@@ -47,7 +46,6 @@ if [[ -z "$vivado" || -z "$vitis" ]]; then
         done
     done
 fi
-# Explicit overrides remain available for unusual installation locations.
 vivado="${VIVADO:-$vivado}"
 vitis="${VITIS:-$vitis}"
 if [[ -z "$vivado" || -z "$vitis" ]]; then
@@ -68,7 +66,6 @@ if [[ "$vivado_release" == 2026.1 ]]; then
     echo "2026.1 support is experimental."
 fi
 [[ "$mode" == check ]] && exit 0
-[[ "$mode" == quick ]] && mode=all
 
 if [[ "$target" == gesture ]]; then
     export INTEGRATION_BUILD_DIR="$(realpath -m "${INTEGRATION_BUILD_DIR:-$root/Vivado/GestureIntegration}")"
@@ -81,7 +78,7 @@ if [[ "$target" == gesture ]]; then
     elf="$workspace/GestureCapture/build/GestureCapture.elf"
     vivado_script=setup_integration_vivado.tcl
     vitis_script=setup_integration_vitis.py
-    cores=(imu_compensate FIR_lowpass IIR_lowpass geometry_features geometry_cnn)
+    cores=(imu_compensate FIR_lowpass IIR_lowpass geometry_features geometry_cnn direct_cnn SNN)
     vivado_args=()
 else
     xpr="$root/Vivado/IMU_data_transmitter/Vivado.xpr"

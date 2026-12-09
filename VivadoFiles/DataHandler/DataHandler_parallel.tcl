@@ -22,11 +22,10 @@ create_bd_cell -type ip -vlnv xilinx.com:hls:FIR_lowpass:1.0 FIR
 create_bd_cell -type ip -vlnv xilinx.com:hls:IIR_lowpass:1.0 IIR
 create_bd_cell -type module -reference filter_sync FilterSync
 create_bd_cell -type module -reference decimator Decimation
-set_property -dict [list CONFIG.FACTOR 16 CONFIG.DATA_WIDTH 320] [get_bd_cells Decimation]
 
 connect_bd_net [get_bd_ports clk] [get_bd_pins SampleCDC/clk] [get_bd_pins Compensation/ap_clk] [get_bd_pins FIR/ap_clk] [get_bd_pins IIR/ap_clk] [get_bd_pins FilterSync/clk] [get_bd_pins Decimation/clk]
-foreach {port pin} {rst rst fetch_clk fetch_clk data_in data_in activate activate} {
-    connect_bd_net [get_bd_ports $port] [get_bd_pins SampleCDC/$pin]
+foreach port {rst fetch_clk data_in activate} {
+    connect_bd_net [get_bd_ports $port] [get_bd_pins SampleCDC/$port]
 }
 connect_bd_net [get_bd_pins SampleCDC/rst_out] [get_bd_pins Compensation/ap_rst] [get_bd_pins FIR/ap_rst] [get_bd_pins IIR/ap_rst] [get_bd_pins FilterSync/rst] [get_bd_pins Decimation/rst] [get_bd_ports sample_reset]
 connect_bd_net [get_bd_pins SampleCDC/data_out] [get_bd_pins Compensation/data_in]

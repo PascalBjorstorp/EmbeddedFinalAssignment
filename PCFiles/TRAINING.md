@@ -6,7 +6,7 @@ for your GPU, then the remaining requirements.
 ```bash
 python -m pip install -r CNN_geo/training-requirements.txt
 python PCFiles/dataset/prepareTrainingMixture.py
-python CNN_geo/trainGeometryClassifier.py --device auto
+python CNN_geo/trainGeometryClassifier.py
 ```
 
 Preparation downloads the exact processed training archive from the
@@ -86,6 +86,11 @@ arithmetic was floating point: full fixed-point verification and
 FPGA synthesis are still required. See
 `CNN_geo/models/geometry_classifier_metrics.json` for aggregate metrics.
 
+`trainGeometryClassifier.py` also reports, for the 299 validation recordings, the longest run of the true shape and of
+a wrong shape when the window slides over each whole recording (a shape is confirmed after 27 equal predictions).
+Training with real recorded context around the originals instead of zero-motion padding was tried (six seeds) and did
+not beat the exported model on the continuous calibration recordings, so it was not kept.
+
 ## Spiking neural network
 
 Train the fixed v3-0002 architecture on the three preprocessing modes in the
@@ -97,59 +102,52 @@ shared v2 export:
 
 See the [SNN README](../SNN/README.md) for the HLS header output and options.
 
+## Temporal CNN
+
+The temporal CNN (`CNN_temporal/`, see the README) uses the same O/A/S view as the direct CNN, all three filter
+modes, early stopping on the FIR validation recordings and physical augmentation:
+
+```bash
+python CNN_temporal/temporal_cnn.py
+python CNN_temporal/temporal_cnn_model.py
+```
+
 ## Direct CNN
 
-The direct IMU CNN and its architecture/feature sweeps default to the same
-source-tagged O/A/S training view and source quotas as the geometry model:
+The Direct CNN trains on the same O/A/S mixture as GeoCNN.
 
 ```bash
 python CNN_direct/cnn_mlp.py
-python CNN_direct/cnn_architecture_experiments.py
-python CNN_direct/cnn_feature_experiments.py
 python CNN_direct/direct_cnn_hls_export.py
 ```
 
-The direct trainers use the 6,575 shared training recordings (475 O, 4,000 A,
-2,100 S; all three preprocessing modes), 48 batches per epoch and the
-shared source fractions and recording weights. The previous extra normalized-domain
-gain/noise augmentation is disabled: A is already sensor-conditioned,
-and O and S should not be silently transformed. The fixed original-only
-holdout is used entirely for validation: 299 original recordings in FIR
-mode, preserving recording IDs and never moving an original generator-fit
-recording into evaluation. This is about 38.6% of the 774 original
-recordings. No test subset is created; a separate test set will be added
-when new test recordings are available.
-Each script supports `--dataset` for explicitly selecting an archive and
-`--results` to choose an output directory. Training prints actual source
-draw counts; the direct CNN also writes source_sampling.json.
+Training uses all three filters for 6,575 training recordings and draws
+48 weighted batches per epoch. Each batch uses the shared source fractions.
+Training applies time warping and gain changes in sensor units. FIR validation
+uses the fixed holdout of 299 original recordings. The training script writes
+its checkpoint, scaler and draw counts to `CNN_direct/results/`.
+
 The main direct CNN appends squared acceleration and gyroscope magnitudes to
 the six per-axis inputs. For each sensor group it computes `x*x + y*y + z*z`
 after applying the saved per-axis mean/std normalization; no square root is
 used. FPGA inference must use the same normalization order and sum-of-squares
 scaling, with enough accumulator width to avoid overflow. The checkpoint and
 `preprocessing.npz` identify this input transform.
-The exporter folds BatchNorm, verifies its floating-point reference against
-PyTorch, compares candidate fixed-point formats on FIR validation recordings,
-and writes `direct_cnn_constants.h`, numeric-check results, and validation
-vectors under `.build/direct_cnn_hls/`. Its activation sweep includes wider
-integer ranges for the squared-magnitude inputs; a format is exported only
-when validation predictions match PyTorch and no saturation or accumulator
-overflow occurs. The selected model uses 24:9 activations and 12:3 weights.
+The exporter folds BatchNorm, checks its floating-point reference against
+PyTorch, then validates the deployed 24:9 activations and 12:3 weights.
+It requires matching predictions and zero saturation or accumulator overflow
+on FIR validation. Constants, vectors and numeric results go to
+`.build/direct_cnn_hls/`.
 The exporter also derives per-layer HLS MAC accumulator widths from a
 worst-case bound over the full signed activation range and quantized weights.
 The current HLS constants and FIR C-simulation vectors are bundled in
 `VitisFiles/hls/CNN_direct/model/`; regenerating them requires the checkpoint,
 preprocessing parameters and validation dataset.
-The checked-in vector bundle currently has 150 windows from the previous
-split. Retrain and re-export to create vectors for the full 299-recording
-validation set before refreshing `direct_cnn_constants.h`,
-`validation_input_q12.txt`, and `validation_expected_fixed.txt` in the
-bundled model directory.
+After retraining, copy `direct_cnn_constants.h`, `validation_input_q12.txt` and
+`validation_expected_fixed.txt` from `.build/direct_cnn_hls/` into the bundled model directory.
 
-The separate HLS core and testbench are in `VitisFiles/hls/CNN_direct/`.
-Run the repository's Vitis HLS Tcl flow from the root. It uses a complete
-`.build/direct_cnn_hls/` export when available and otherwise uses the bundled
-model package:
+The core lives in `VitisFiles/hls/CNN_direct/` and uses `VitisFiles/hls/tb_window_cnn.cpp`.
+Run the repository's Vitis HLS Tcl flow from the root; it builds the bundled model package:
 
 ```bash
 IMU_BUILD_DIR="$PWD/.build" IMU_HLS_CORE=direct_cnn \
@@ -157,11 +155,4 @@ IMU_BUILD_DIR="$PWD/.build" IMU_HLS_CORE=direct_cnn \
 ```
 
 This C-simulates the core against the fixed-point reference, synthesizes it for
-the PYNQ-Z2, and exports an IP package. It does not yet connect the core to a
-Vivado block design; validate that the live hardware supplies the same Q12
-preprocessed windows before integration.
-
-The whole-session holdout script intentionally uses the original archive:
-pretrained synthetic models and augmented parents may include the held-out
-session. Including generated data in that experiment requires regenerating
-A and refitting S independently for every fold.
+the PYNQ-Z2, and exports its IP for the gesture project.

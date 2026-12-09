@@ -25,8 +25,6 @@ Number formats (all integers; F is the number of fractional bits)
 import re
 import sys
 from fractions import Fraction
-from math import ceil, log2
-from pathlib import Path
 
 import numpy as np
 
@@ -65,7 +63,7 @@ def saturate(value):
     return max(-SAMPLE_MAX, min(SAMPLE_MAX - 1, value))
 
 
-# ============================================================ FIR
+# FIR
 def fir_coefficients():
     b = list(coefficients("FIR_coefficients.h", "B"))
     assert len(b) == 261 and all(b[k] == b[260 - k] for k in range(261)), "expected the symmetric 261 tap export"
@@ -120,7 +118,7 @@ def fir_block():
     return "\n".join(lines)
 
 
-# ============================================================ IIR
+# IIR
 def iir_coefficients():
     """(gain, d1, d2) per section as integers with IIR_FRACTION fractional bits; DEN[1] = -2 + d1, DEN[2] = 1 - d2."""
     num = np.asarray(coefficients("IIR_coefficients.h", "NUM")).reshape(-1, 3)
@@ -285,7 +283,7 @@ def iir_block():
     return "\n".join(lines)
 
 
-# ============================================================ GENERATOR
+# C++ constant generation
 CORES = {"FIR_lowpass": fir_block, "IIR_lowpass": iir_block}
 
 

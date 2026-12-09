@@ -15,7 +15,6 @@ set_property CONFIG.FREQ_HZ 5208333 [get_bd_ports clk_out]
 foreach name {CTRL addrSM clock_div} {
     create_bd_cell -type module -reference $name ${name}_0
 }
-set_property -dict [list CONFIG.DESIRED_FREQ 5000000 CONFIG.MAIN_CLK_FREQ 125000000] [get_bd_cells clock_div_0]
 set_property CONFIG.FREQ_HZ 5208333 [get_bd_pins clock_div_0/out_clk]
 foreach {port pin} {MISO MISO en en MOSI MOSI SCLK SCLK CS cs} {
     connect_bd_net [get_bd_ports $port] [get_bd_pins CTRL_0/$pin]

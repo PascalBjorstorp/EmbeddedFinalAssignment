@@ -38,9 +38,7 @@
  * Configuration
  *  -------- */
 #define UART_BASEADDR STDOUT_BASEADDRESS
-#ifndef UART_BAUD_RATE
 #define UART_BAUD_RATE      4000000U
-#endif
 #define WORDS_PER_SAMPLE    3U
 
 #define POLL_PERIOD_US      50U

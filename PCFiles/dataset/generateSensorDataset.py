@@ -7,7 +7,6 @@ preprocessing branches. Never alter original recordings or the validation set.
 """
 import argparse
 import csv
-import hashlib
 import json
 from concurrent.futures import ProcessPoolExecutor
 from functools import lru_cache
@@ -17,14 +16,17 @@ import numpy as np
 from scipy import signal
 from scipy.spatial.transform import Rotation
 
-from exportTrainingData import CLASSES, MODES, CHANNELS, sha256
-from imu_compensator import Compensator
+from exportTrainingData import (
+    CLASSES, MODES, CHANNELS, DEFAULT_CAL, DEFAULT_IIR_DELAY, sha256,
+)
 from imu_hardware_settings import hardware_settings, normalize_q12, round_q12
-from prepareDataset import quantize
-from testDataHandler import DEFAULT_CAL, calibration_constants, coefficients
+from prepareDataset import (
+    cue_windows, filter_fingerprints, preprocess_streams, preprocessing_constants, read_adc_rows, write_csv,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
-AB = SC = GB = C = B = NUM = DEN = MU = K = D = W = DELAY = NOISE = None
+AB = SC = GB = C = B = NUM = DEN = MU = K = D = W = NOISE = None
+DELAY = DEFAULT_IIR_DELAY
 RAW = OUT = None
 PROFILE = {}
 FEATURES = ('accel_norm_mean_g','accel_norm_sd_g','gyro_rms_dps',
@@ -36,14 +38,33 @@ FEATURES = ('accel_norm_mean_g','accel_norm_sd_g','gyro_rms_dps',
 def read_raw(rid):
     path = RAW / (rid + '.csv')
     meta = json.loads(path.with_suffix('.json').read_text())
-    rows = np.loadtxt(path, delimiter=',', skiprows=1)
-    raw = rows[:,1:]
-    if (raw.shape != (meta['samples'],6) or not np.isfinite(rows).all()
-        or np.any(raw != np.rint(raw)) or np.any(np.abs(raw) >= 32700)
-        or np.any(np.diff(rows[:,0]) <= 0)):
+    with path.open() as stream:
+        stream.readline()
+        raw = read_adc_rows(stream)[:, 1:].astype(np.int16)
+    if len(raw) != meta['samples'] or np.any((raw <= -32700) | (raw >= 32700)):
         raise ValueError(f'Invalid or near-rail clean parent: {rid}')
     phase = meta['phases'][1]
-    return raw.astype(np.int16), float(meta['sample_rate_hz']), phase['first_row'], phase['end_row_exclusive'], meta
+    return raw, float(meta['sample_rate_hz']), phase['first_row'], phase['end_row_exclusive'], meta
+
+
+def check_source_groups(ids, splits):
+    groups = {}
+    for rid, split in zip(ids, splits):
+        path = RAW / (rid + '.csv')
+        meta = json.loads(path.with_suffix('.json').read_text())
+        key = meta.get('original_sha256') or sha256(path)
+        groups.setdefault(key, set()).add(str(split))
+    assert all(len(splits) == 1 for splits in groups.values()), 'Source group leakage'
+
+
+def configure_preprocessing(calibration):
+    global AB, SC, GB, C, B, NUM, DEN, D, W, MU, K
+    cal = json.loads(calibration.read_text())
+    AB = np.asarray(cal['accel_bias_counts'])
+    SC = np.asarray(cal['accel_scale_multiplier']) * .000122
+    GB = np.asarray(cal['gyro_bias_dps'])
+    C, B, NUM, DEN = preprocessing_constants(calibration)
+    D, W, MU, K = hardware_settings()
 
 
 def physics(x):
@@ -64,11 +85,7 @@ def features(raw, lo, hi, fir):
 
 
 def noise_model(data):
-    """High-pass residuals from stationary table recordings, in native ADC counts.
-
-    Contiguous multichannel blocks retain temporal/cross-axis correlation and
-    repeated-sample behaviour. Remove slow pose/bias drift, not gesture content.
-    """
+    """Keep contiguous high-pass ADC noise blocks from stationary recordings."""
     blocks, sources = [], []
     table = sorted((data/'idleStationaryTest').glob('*.csv'))
     poses = sorted((data/'calibration').glob('**/pose/**/*.csv'))
@@ -119,28 +136,17 @@ def draw_noise(rng,n):
 
 
 def preprocess(raw,lo,fs):
-    model=Compensator(C)
-    valid=[]
-    for row in raw:
-        v=model.sample(tuple(map(int,row)))
-        if v is not None:
-            valid.append(v[0])
-    x=np.asarray(valid,dtype=float)
-    fir=signal.lfilter(B,[1.],x,axis=0)
-    iir=x
-    for i in (1,3,5):
-        iir=signal.lfilter(NUM[i],DEN[i],iir*NUM[i-1,0],axis=0)
-    iir=iir*NUM[-1,0]
-    if any(np.any(np.abs(v)>32767.5) for v in (fir,iir)):
+    streams = preprocess_streams(raw, C, B, NUM, DEN, D, reject_clipping=True)
+    if streams is None:
         return None
-    streams=[quantize(v)[::D] for v in (x,fir,iir)]
-    starts=np.array([(lo+delay-C['N0']+D-1)//D for delay in (0,(len(B)-1)//2,round(DELAY*fs))])
-    q6=np.stack([v[k:k+W] for v,k in zip(streams,starts)]) if all(k>=0 and k+W<=len(v) for v,k in zip(streams,starts)) else None
-    if q6 is None:
+    cropped = cue_windows(streams, lo, C['N0'], D, W, (len(B)-1)//2, round(DELAY*fs), require_full=True)
+    if cropped is None:
         return None
+    windows, starts = cropped
+    q6 = np.stack(windows)
     q12=normalize_q12(q6,MU,K)
     sat=np.array([np.count_nonzero((r<-32768)|(r>32767)) for r in (round_q12(v,MU,K) for v in streams)])
-    return q6,q12,starts*D+C['N0'],sat,len(streams[0])
+    return q6,q12,np.array(starts)*D+C['N0'],sat,len(streams[0])
 
 
 def unit(v):
@@ -148,14 +154,12 @@ def unit(v):
 
 
 def gravity_track(a,w,fs):
-    # Gravity direction estimated from the startup interval, then propagated
-    # with the same gyro trajectory. Inertial acceleration remains separate.
+    # Propagate startup gravity using the recorded gyro trajectory.
     dr=Rotation.from_rotvec(np.deg2rad((w[:-1]+w[1:])*.5/fs)).as_matrix()
     g=np.empty_like(a)
     n=min(round(.7*fs),len(a)-1)
     g[0]=unit(a[:max(1,round(.1*fs))].mean(axis=0))
-    # Fit the startup reference in the first body frame from the measured
-    # gravity vectors. Only use near-stationary samples if available.
+    # Prefer near-stationary startup samples in the first body frame.
     R=np.eye(3); refs=[]
     for i in range(n):
         if abs(np.linalg.norm(a[i])-1)<.035 and np.linalg.norm(w[i])<8:
@@ -188,9 +192,7 @@ def synthesize(raw,fs,lo,hi,label,method,rng):
             spread=PROFILE[label]['spread']
             speed=float(np.exp(rng.uniform(-min(.055,spread[0]),min(.055,spread[0]))))
             size=float(np.exp(rng.uniform(-min(.095,spread[1]),min(.095,spread[1]))))
-        # Constant time scale: angular rate scales with speed; translational
-        # acceleration scales with size*speed^2, gravity stays at 1 g.
-        # Resample within source support only. No endpoint replication.
+        # Scale gyro by speed and linear acceleration by size*speed^2.
         src=np.arange(int((len(raw)-1)/speed)+1)*speed
         interp=lambda x: np.column_stack([np.interp(src,np.arange(len(x)),v) for v in x.T])
         gg=interp(g)
@@ -202,14 +204,11 @@ def synthesize(raw,fs,lo,hi,label,method,rng):
         lo=int(round(center-(length-1)/2))
         hi=lo+length
     x=np.c_[a/SC+AB,(w+GB)/.00875]
-    # Existing recordings already contain sensor noise; perturb by only a
-    # fraction of a measured residual, rather than adding a second full floor.
+    # Add fractional noise to the parent's existing noise floor.
     noise_scale=float(rng.uniform(.15,.35) if method=='noise' else rng.uniform(.15,.30))
     residual=draw_noise(rng,len(x))
     if method=='motion':
-        # Interpolation can attenuate the real high-frequency sensor floor.
-        # Estimate only the missing variance from the parent and restore it
-        # using synchronized measured residuals, not arbitrary Gaussian noise.
+        # Restore high-frequency variance lost during interpolation.
         sos=signal.butter(2,30,fs=fs,btype='highpass',output='sos')
         diff_sd=lambda v: np.std(np.diff(signal.sosfiltfilt(sos,v.astype(float),axis=0),axis=0),axis=0)
         target,current,available=map(diff_sd,(raw,x,residual))
@@ -240,7 +239,7 @@ def verified_parent(rid):
     return pp[0]
 
 
-def generate(item, save_raw=True):
+def generate(item):
     rid,label,method,seed,expected=item
     rng=np.random.default_rng(seed)
     raw,fs,lo,hi,meta=read_raw(rid)
@@ -248,6 +247,8 @@ def generate(item, save_raw=True):
     if not np.array_equal(original,expected):
         raise ValueError(f'Hardware reference replay differs from source export: {rid}')
     lower,upper=PROFILE[label]['bounds']
+    parent_q12 = round_q12(original, MU, K)
+    parent_sat = ((parent_q12 < -32768) | (parent_q12 > 32767)).sum(axis=(1, 2))
     for attempt in range(4):
         made=synthesize(raw,fs,lo,hi,label,method,rng)
         if made is None:
@@ -261,24 +262,24 @@ def generate(item, save_raw=True):
         if np.any(feat<lower) or np.any(feat>upper):
             continue
         # Do not introduce normalized window clipping beyond the parent.
-        clipped=(round_q12(q6,MU,K)<-32768)|(round_q12(q6,MU,K)>32767)
-        parent_clipped=(round_q12(original,MU,K)<-32768)|(round_q12(original,MU,K)>32767)
-        if np.any(clipped.sum(axis=(1,2))>parent_clipped.sum(axis=(1,2))):
+        rounded = round_q12(q6, MU, K)
+        window_sat = ((rounded < -32768) | (rounded > 32767)).sum(axis=(1, 2))
+        if np.any(window_sat > parent_sat):
             continue
-        sid=f'{label}/synthetic_{seed}_{method}'
-        if save_raw:
-            np.savez_compressed(OUT/'raw'/f'{sid.split("/")[1]}.npz',raw_counts=x,
-                                sample_rate_hz=fs,gesture_raw_bounds=[l,h],channels=CHANNELS,
-                                parent=rid,method=method,seed=seed)
+        stem = f'synthetic_{seed}_{method}'
+        sid = f'{label}/{stem}'
+        np.savez_compressed(OUT/'raw'/f'{stem}.npz',raw_counts=x,
+                            sample_rate_hz=fs,gesture_raw_bounds=[l,h],channels=CHANNELS,
+                            parent=rid,method=method,seed=seed)
         return dict(id=sid,parent=rid,label=label,method=method,seed=seed,fs=fs,
                     session=meta['session'],q6=q6,q12=q12,starts=starts,sat=sat,n=n,
-                    window_sat=clipped.sum(axis=(1,2)),features=feat,speed=speed,size=size,
+                    window_sat=window_sat,features=feat,speed=speed,size=size,
                     angle_deg=np.rad2deg(angle),noise_scale=noise_scale,attempts=attempt+1)
     return None
 
 
 def main():
-    global AB,SC,GB,C,B,NUM,DEN,MU,K,D,W,DELAY,NOISE,RAW,OUT
+    global NOISE, RAW, OUT
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--source',type=Path,default=ROOT/'trainingData_mixed')
     p.add_argument('--data',type=Path,default=ROOT/'Data')
@@ -301,23 +302,8 @@ def main():
     assert len(lookup)==len(ids)==len(set(ids)) and set(ids)==set(lookup)
     assert all(lookup[r]['split']==s for r,s in zip(ids,splits))
     assert not np.any(a['training_only'] & (splits!='train'))
-    # Verify source-group isolation, including legacy aliases.
-    groups={}
-    for rid,s in zip(ids,splits):
-        path=RAW/(rid+'.csv')
-        meta=json.loads(path.with_suffix('.json').read_text())
-        key=meta.get('original_sha256') or sha256(path)
-        groups.setdefault(key,set()).add(str(s))
-    assert all(len(s)==1 for s in groups.values()),'Source group leakage'
-    C=calibration_constants(args.calibration)
-    cal=json.loads(args.calibration.read_text())
-    AB=np.asarray(cal['accel_bias_counts']);SC=np.asarray(cal['accel_scale_multiplier'])*.000122
-    GB=np.asarray(cal['gyro_bias_dps'])
-    B=np.asarray(coefficients('FIR_coefficients.h','B'))
-    NUM=np.asarray(coefficients('IIR_coefficients.h','NUM')).reshape(-1,3)
-    DEN=np.asarray(coefficients('IIR_coefficients.h','DEN')).reshape(-1,3)
-    D,W,MU,K=hardware_settings()
-    DELAY=.20
+    check_source_groups(ids, splits)
+    configure_preprocessing(args.calibration)
     assert D==int(a['decimation']) and W==int(a['window_samples'])
     assert tuple(a['modes'])==MODES and tuple(a['classes'])==CLASSES
     for m in MODES:
@@ -380,15 +366,12 @@ def main():
     for key,v in new.items():
         a[key]=np.concatenate([a[key],np.asarray(v)],axis=0)
     np.savez_compressed(OUT/'dataset.npz',**a)
-    with (OUT/'manifest.csv').open('w',newline='') as f:
-        writer=csv.DictWriter(f,fieldnames=list(manifest[0]));writer.writeheader();writer.writerows(manifest)
-    with (OUT/'lineage.csv').open('w',newline='') as f:
-        writer=csv.DictWriter(f,fieldnames=list(lineage[0]));writer.writeheader();writer.writerows(lineage)
+    write_csv(OUT/'manifest.csv', manifest)
+    write_csv(OUT/'lineage.csv', lineage)
     norm={'normalization':'hardware','channels':CHANNELS,'modes':{m:{'MU_Q6':MU.tolist(),'K_Q20':K.tolist()} for m in MODES}}
     config={'normalization':'hardware','window_samples':W,'decimation':D,'calibration_path':str(args.calibration),
             'calibration_sha256':sha256(args.calibration),'fir_delay_samples':(len(B)-1)//2,'iir_delay_s_approx':DELAY,
-            'fir_coefficients_sha256':hashlib.sha256(B.astype('<f8').tobytes()).hexdigest(),
-            'iir_coefficients_sha256':hashlib.sha256(np.r_[NUM.ravel(),DEN.ravel()].astype('<f8').tobytes()).hexdigest(),
+            **filter_fingerprints(B, NUM, DEN),
             'split_policy':'Preserved current export 70/30 recording-group split; synthetic rows train only',
             'source_dataset_sha256':sha256(args.source/'dataset.npz'),'source_manifest_sha256':sha256(args.source/'manifest.csv')}
     for name,obj in [('normalization',norm),('export_config',config)]:

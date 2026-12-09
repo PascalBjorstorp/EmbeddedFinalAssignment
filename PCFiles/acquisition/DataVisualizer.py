@@ -17,7 +17,7 @@ import time
 
 import numpy as np
 
-from IMUProtocol import Decoder, add_serial_arguments, open_serial, measure_sample_rate
+from IMUProtocol import DEFAULT_BAUD, Decoder, open_serial, measure_sample_rate
 
 STANDARD_GRAVITY = 9.80665
 ACCEL_G_PER_LSB = 0.000122
@@ -28,7 +28,7 @@ GYRO_DPS_PER_LSB = 0.00875
 
 def arguments():
     parser = argparse.ArgumentParser(description=__doc__)
-    add_serial_arguments(parser)
+    parser.add_argument("--port", default="/dev/ttyUSB1", help="Serial device")
     parser.add_argument(
         "--window",
         type=float,
@@ -44,10 +44,6 @@ def arguments():
                         help="UART contains compensated FIR/IIR Q6 physical values (SW=01/10)")
     args = parser.parse_args()
 
-    if args.baud <= 0:
-        parser.error("--baud must be positive")
-    if args.sample_rate is not None and args.sample_rate <= 0:
-        parser.error("--sample-rate must be positive")
     if not 0 < args.window <= 3600:
         parser.error("--window must be between 0 and 3600 seconds")
 
@@ -195,13 +191,10 @@ def main():
         return 1
 
     try:
-        port = open_serial(serial, args)
+        port = open_serial(serial, args.port)
         try:
             print("Measuring incoming IMU sample rate...", flush=True)
-            measured = measure_sample_rate(port)
-            if args.sample_rate is not None and abs(args.sample_rate / measured - 1) > 0.02:
-                raise ValueError("Requested sample rate differs from measured rate by more than 2%.")
-            args.sample_rate = args.sample_rate or measured
+            args.sample_rate = measure_sample_rate(port)
         except (OSError, ValueError):
             port.close()
             raise
@@ -213,7 +206,7 @@ def main():
         )
         return 1
 
-    print(f"Reading {args.port} at {args.baud} baud, 8N1.")
+    print(f"Reading {args.port} at {DEFAULT_BAUD} baud, 8N1.")
     print("Packet: A5 + uint32 sequence + six int16 + CRC16")
     print(f"Sample timestamps: {args.sample_rate:g} Hz")
 

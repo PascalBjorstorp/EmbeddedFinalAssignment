@@ -1,5 +1,6 @@
 """Binary gesture UART decoder. Samples and results join by window-end sequence."""
 import binascii
+from itertools import chain
 import struct
 
 SYNC = b"\xd3\x91"
@@ -69,14 +70,38 @@ def collect_recording(batches, seconds, source, progress=lambda *_: None, *, sam
         raise ValueError("Recording duration must be positive")
     samples, predictions = [], []
     first = first_batch = rate = count = None
+    received = 0
+    pending = []
+    min_rate, max_rate = 40, 60
+    earliest_end = HISTORY + max(1, round(min_rate*seconds))
     deadline_missed = False
     progress("Collecting prehistory — keep still", 0)
     for stamp, frames in batches:
+        notify = count is not None
+        if count is None:
+            frames = list(frames)
+            received += sum(kind == SAMPLE for kind, _, _ in frames)
+            # Batch arrival timestamps correspond to the last sample received.
+            if received and first_batch is None:
+                first_batch = stamp, received
+            elif first_batch is not None and received >= HISTORY and received-first_batch[1] >= HISTORY//2:
+                rate = (received-first_batch[1])/max(stamp-first_batch[0], 1e-9)
+                if not min_rate <= rate <= max_rate:
+                    raise ValueError(f"Unexpected decimated IMU rate: {rate:.2f} Hz")
+                count = max(1, round(seconds*rate))
+                frames = chain(pending, frames)
+                pending = []
+                progress("Recording — start gestures", 0)
+        end = HISTORY+count if count is not None else None
         for kind, seq, payload in frames:
+            offset = (seq-first) & MASK if first is not None else 0
+            # Hold the tail until we know which sequences belong to the capture.
+            if end is None and (pending or earliest_end <= offset < 0x80000000):
+                pending.append((kind, seq, payload))
+                continue
             if kind == FAULT:
-                after_capture = (seq-first) & MASK if first is not None else 0
-                if count is not None and len(samples) == HISTORY+count and HISTORY+count <= after_capture < 0x80000000:
-                    continue                    # a fault at a sample after the last one of the capture is not part of it
+                if end is not None and end <= offset < 0x80000000:
+                    continue
                 raise ValueError(f"FPGA stream fault 0x{payload:08X} at {seq}")
             if kind == RESET:
                 if first is not None:
@@ -85,17 +110,16 @@ def collect_recording(batches, seconds, source, progress=lambda *_: None, *, sam
             if kind == SAMPLE:
                 if first is None:
                     first = seq
-                if count is not None and len(samples) == HISTORY+count:
+                if len(samples) == end:
                     continue
-                if seq != (first+len(samples)) & MASK:
+                if offset != len(samples):
                     raise ValueError(f"Missing or duplicate IMU sample at {seq}")
                 samples.append(payload[1])
-                if sample_callback is not None and count is not None:
+                if sample_callback is not None and notify:
                     sample_callback(len(samples)-HISTORY-1, rate)
-                if count is not None and len(samples) % 10 == 0:
+                if notify and len(samples) % 10 == 0:
                     progress("Recording", min(99, int(100*(len(samples)-HISTORY)/count)))
             elif kind == RESULT and first is not None:
-                offset = (seq-first) & MASK
                 if offset < HISTORY or offset >= 0x80000000:
                     continue
                 index = offset-HISTORY
@@ -108,18 +132,8 @@ def collect_recording(batches, seconds, source, progress=lambda *_: None, *, sam
                 if status & 4:
                     raise ValueError("Inference scheduler reported a fault")
                 predictions.append(classes)
-        # The stamp is when the batch arrived, so it belongs to the last sample of the batch, not to the first. The rate is
-        # the number of samples between the ends of two batches over the time between them.
-        if samples and first_batch is None:
-            first_batch = (stamp, len(samples))
-        elif rate is None and first_batch is not None and len(samples) >= HISTORY and len(samples)-first_batch[1] >= HISTORY//2:
-            rate = (len(samples)-first_batch[1])/max(stamp-first_batch[0], 1e-9)
-            if not 40 <= rate <= 60:
-                raise ValueError(f"Unexpected decimated IMU rate: {rate:.2f} Hz")
-            count = max(1, round(seconds*rate))
-            progress("Recording — start gestures", 0)
-        if count is not None and len(samples) == HISTORY+count:
-            if len(predictions) >= count:
+        if len(samples) == end:
+            if len(predictions) == count:
                 break
             progress("Waiting for final FPGA classifications", 99)
     if count is None or len(samples) != HISTORY+count or len(predictions) != count:
