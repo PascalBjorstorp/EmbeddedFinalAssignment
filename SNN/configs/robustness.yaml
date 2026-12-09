@@ -1,6 +1,0 @@
-kind: robustness
-results: SNN/results/robustness-mixed
-source: SNN/results/targeted-mixed
-shortlist: 8
-seeds: [42, 123, 2026]
-training: {epochs: 75, min_epochs: 10, patience: 12}

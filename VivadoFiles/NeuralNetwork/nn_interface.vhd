@@ -26,6 +26,9 @@ library ieee;
 use ieee.std_logic_1164.all;
 
 entity nn_interface is
+    generic (
+        ONE_BASED_CLASS : boolean := false
+    );
     port (
         -- clock and reset
         clk, rst : in std_logic;  -- synchronous reset, active high
@@ -63,6 +66,20 @@ begin
     nn_ready <= active and hls_ready and not rst;
     hls_valid <= active and nn_valid and not rst;
     nn_result_valid <= active and hls_result_valid and not rst;
-    nn_class <= hls_class;
     hls_reset_n <= not rst;
+
+    zero_based : if not ONE_BASED_CLASS generate
+        nn_class <= hls_class;
+    end generate;
+
+    one_based : if ONE_BASED_CLASS generate
+        -- Convert the classifier's 1..5 codes; invalid codes still fault in the runner.
+        with hls_class select nn_class <=
+            "000" when "001",
+            "001" when "010",
+            "010" when "011",
+            "011" when "100",
+            "100" when "101",
+            "111" when others;
+    end generate;
 end architecture Behavioral;

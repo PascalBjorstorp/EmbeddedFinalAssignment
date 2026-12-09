@@ -17,6 +17,10 @@ VitisFiles/hls/FIR_lowpass/.cache
 VitisFiles/hls/IIR_lowpass/IIR_lowpass
 VitisFiles/hls/IIR_lowpass/.Xil
 VitisFiles/hls/IIR_lowpass/.cache
+VitisFiles/hls/SNN/SNN
+VitisFiles/hls/SNN/.cache
+VitisFiles/hls/SNN/.Xil
+
 
 
 Vivado

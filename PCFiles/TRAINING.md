@@ -75,20 +75,16 @@ arithmetic was floating point: full fixed-point verification and
 FPGA synthesis are still required. See
 `CNN_geo/models/geometry_classifier_metrics.json` for aggregate metrics.
 
-For SNN work, install `SNN/requirements.txt` as well:
+## Spiking neural network
+
+Train the fixed v3-0002 architecture on the three preprocessing modes in the
+original mixed export:
 
 ```bash
-python SNN/search.py --config SNN/configs/mixture_search.yaml --device cuda
+.build/snn-gpu-venv/bin/python SNN/train_snn.py --device cuda
 ```
 
-The other SNN configurations remain available. See [SNN README](../SNN/README.md).
-
-For the staged joint search, use the same source-aware sampler explicitly:
-
-```bash
-python SNN/joint_search.py --dataset .build/trainingData_OAS/dataset.npz --results SNN/results/joint-oas --device cuda
-```
-
+See the [SNN README](../SNN/README.md) for the HLS header output and options.
 
 ## Direct CNN
 

@@ -337,7 +337,7 @@ def main():
     parser.add_argument("--seed", type=int, default=42)
     split_options = parser.add_mutually_exclusive_group()
     split_options.add_argument("--session-splits", type=Path, help="JSON mapping each session to train, validation or test")
-    split_options.add_argument("--assignments-from", type=Path, help="Reuse a recording assignment manifest from SNN/dataset.py")
+    split_options.add_argument("--assignments-from", type=Path, help="Reuse a recording assignment manifest from training_dataset.py")
     parser.add_argument("--normalization", choices=("hardware", "shared-fir"),
                         default="hardware",
                         help="Use Vivado constants (default), or fit shared constants from the training FIR windows")
