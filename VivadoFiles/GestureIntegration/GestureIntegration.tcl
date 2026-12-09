@@ -38,9 +38,13 @@ foreach {out in} {clk_out fetch_clk dataOUT data_in dataReady activate} {
 foreach port {sample_data sample_valid sample_fault} {
     connect_bd_net [get_bd_pins DataHandler_0/$port] [get_bd_pins bramHandling_0/$port]
 }
+# The network runner takes the same samples into its windows.
+foreach port {sample_data sample_valid} {
+    connect_bd_net [get_bd_pins DataHandler_0/$port] [get_bd_pins Inference_0/$port]
+}
 connect_bd_net [get_bd_pins DataHandler_0/sample_reset] [get_bd_pins bramHandling_0/rst]
 connect_bd_net [get_bd_pins DataHandler_0/sample_reset] [get_bd_pins Inference_0/rst]
-foreach port {read_addr read_request read_grant read_data commit_valid commit_count capture_fault result_bits result_sequence result_publish result_fault} {
+foreach port {commit_valid commit_count capture_fault result_bits result_sequence result_publish result_fault} {
     connect_bd_net [get_bd_pins Inference_0/$port] [get_bd_pins bramHandling_0/$port]
 }
 # The first real RM, with the same boundary for all future networks.
@@ -60,10 +64,6 @@ foreach p {start data valid ready idle result_valid class} {
 foreach p {cfg_request cfg_target cfg_ready cfg_done cfg_error} {
     connect_bd_net [get_bd_pins Inference_0/$p] [get_bd_pins DFX_0/$p]
 }
-connect_bd_net [get_bd_pins DFX_0/cfg_ready] [get_bd_pins Inference_0/enable]
-create_bd_cell -type inline_hdl -vlnv xilinx.com:inline_hdl:ilconstant:1.0 Initial_model
-set_property -dict [list CONFIG.CONST_VAL 0 CONFIG.CONST_WIDTH 2] [get_bd_cells Initial_model]
-connect_bd_net [get_bd_pins Initial_model/dout] [get_bd_pins Inference_0/cfg_initial_model]
 connect_bd_intf_net [get_bd_intf_pins ps_side_0/M_AXI_DFX] [get_bd_intf_pins DFX_0/S_AXI_REG]
 connect_bd_intf_net [get_bd_intf_pins DFX_0/M_AXI_MEM] [get_bd_intf_pins ps_side_0/S_AXI_DFX]
 foreach port {DDR FIXED_IO} {

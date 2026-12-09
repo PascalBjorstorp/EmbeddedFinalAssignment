@@ -4,18 +4,24 @@ Separate project under `Vivado/GestureIntegration/`. The original acquisition pr
 
 ## Build
 
-From the repository root, use matching Vivado/Vitis 2025.2 tools:
+Linux: `./setup.sh gesture all` exports the five HLS cores and builds the
+matching hardware and firmware. Vivado/Vitis 2025.2 is the verified toolchain.
+Open `Vivado/GestureIntegration/VivadoIntegration.xpr` and
+`VitisFiles/GestureIntegration/` in their respective tools.
+
+With the HLS IP exported in `Vivado/ip/`, the direct commands are:
 
 ```bash
-export VIVADO="$HOME/Vivado_program/2025.2/Vivado/bin/vivado"
-export VITIS="$HOME/Vivado_program/2025.2/Vitis/bin/vitis"
-# Create only if the project does not already exist. Shared HLS IP must be in Vivado/ip.
-"$VIVADO" -mode batch -source scripts/setup_integration_vivado.tcl -tclargs 0
-"$VIVADO" -mode batch -source scripts/build_integration_hardware.tcl
-"$VITIS" -s scripts/setup_integration_vitis.py
+vivado -mode batch -source scripts/setup_integration_vivado.tcl -tclargs 0
+vivado -mode batch -source scripts/build_integration_hardware.tcl
+vitis -s scripts/setup_integration_vitis.py
 ```
 
-Open `Vivado/GestureIntegration/VivadoIntegration.xpr`. Hardware exports are stored in that project folder. Vitis builds into `VitisFiles/GestureIntegration/`. To recreate the shared IP, export all five HLS cores using `scripts/setup_hls.tcl` with `IMU_BUILD_DIR="$PWD/Vivado"` and the corresponding `IMU_HLS_CORE`.
+Use a fresh `INTEGRATION_BUILD_DIR` and `INTEGRATION_VITIS_DIR` for an
+independent build. `INTEGRATION_IP_DIR` selects an exported HLS repository.
+The firmware script derives the required partials from the generated
+scheduler and uses the same hardware output directory. It does not program
+the board. Never mix partials from different implementations.
 
 ## Block designs
 
@@ -24,12 +30,12 @@ The top-level GestureIntegration BD connects six static containers and one recon
 - IMU_Data_fetcher (shared with the original project)
 - DataHandler_parallel (CDC, compensation, FIR/IIR, synchronization, decimation)
 - bramHandling_gesture (sample/result writers and write-priority arbiter sharing one dual-port BRAM)
-- Inference (separate frame/DFX scheduler and network runner with normalization)
+- Inference (separate frame/DFX scheduler and network runner with the three `imu_window` blocks and the normalizer)
 - ps_side_gesture (PS, AXI BRAM controller, reset)
 - DFX (AMD DFX Controller, ICAP arbiter, configuration control and isolation)
 - NeuralNetwork_0 (DFX enabled; initial RM GeoCNN)
 
-Constants and reset OR use inline HDL. The scheduler is connected to the single circular buffer and the real GeoCNN RM. The nine-class scheduler remains disarmed until the PS has provisioned all three real partial bitstreams. No fabricated classifications or reconfiguration acknowledgements are generated.
+Constants and reset OR use inline HDL. The scheduler is connected to the commit events of the circular buffer and the real GeoCNN RM; the network runner takes the same samples as the BRAM writer into its windows. The scheduler remains disarmed until the PS provisions the available real partial bitstreams. No fabricated classifications or reconfiguration acknowledgements are generated.
 
 `NeuralNetwork/GeoCNN.tcl` creates the first RM using the actual HLS feature extractor and classifier. The 96-bit input stream and 32-bit physical feature stream use ready/valid handshakes; the latter carries 27 useful bits. `nn_interface.vhd` gates one window transaction and maps the class-valid pulse back to the static runner. Both HLS cores share the partition reset and clock. The RM sees no filter or model ID.
 
@@ -44,7 +50,7 @@ AXI base `0x40000000`, 16 KiB aperture, same 125 MHz clock for both BRAM ports. 
 | Offset | Value |
 |---|---|
 | 0 | Committed tuple count (uint32, modulo 2^32) |
-| 4 | Sticky fault (0 healthy, 1 unexpected filter output, 2 overlapping/duplicate output, 3 timeout, 4 BRAM writer input overrun) |
+| 4 | Sticky fault (0 healthy, 1 unexpected filter output, 2 overlapping/duplicate output, 3 timeout, 4 BRAM writer input overrun, 6 sample FIFO overflow) |
 | 8 | Format magic 0x494D5531 |
 | 12 | Capacity 256 |
 | 64 + 40*(sequence % 256) | Compensated source index |
@@ -69,16 +75,25 @@ cc -std=c11 -Wall -Wextra -Werror -IVitisFiles/application -IVitisFiles/applicat
 
 ## Inference contract
 
-`inference_scheduler.vhd` selects a fixed frame endpoint, alternates the network order, requests DFX, tracks deadline/faults and publishes all nine results. `network_runner.vhd` executes the three filters for one loaded network, with BRAM readout and normalization. Both are separate RTL cells inside Inference.bd. The scheduler issues run_start with the low eight bits of the committed end count (exclusive) and run_normalize. The runner returns run_done with nine class bits (three per filter, Raw/FIR/IIR) or run_fault for an invalid class. run_idle indicates that both runner and NN are idle, including before reconfiguration. run_abort stops the runner on scheduler fault.
+`inference_scheduler.vhd` selects a fixed frame endpoint, alternates the network order, requests DFX, tracks deadline/faults and publishes all nine results. `network_runner.vhd` executes the three filters for one loaded network, with window readout and normalization. Both are separate RTL cells inside Inference.bd. The scheduler issues run_start and run_normalize. The runner returns run_done with nine class bits (three per filter, Raw/FIR/IIR) or run_fault for an invalid class. run_idle indicates that both runner and NN are idle, including before reconfiguration. run_abort stops the runner on scheduler fault.
+
+The windows are three instances of `imu_window` (`Inference/window.vhd`, one per filter) inside the runner. They take the Raw, FIR and IIR parts of the 320-bit sample word that also goes to the BRAM writer (stride 1, 147 samples, 512-sample buffer). Every window is read once per network of the frame (`NETWORKS`: three, one in the GeoCNN-only test) and then slides on by one sample, so every network sees the same window. The scheduler holds the windows in reset until DFX is ready and starts them at the first commit after that: the first window ends 147 samples after it (about 3 s), later ones one sample after the window before, and `result_sequence` is the same commit-based index as before. A window that has no room for a sample would continue with a wrong window: `window_overflow` halts the scheduler (result fault 5), like a capture fault. The BRAM is no longer read by the PL: the PS has it for the UART stream, the result ring is written to it.
 
 
-One transaction = one chronological window of 147 samples, on a 96-bit ready/valid interface (GX GY GZ AX AY AZ, low to high). The static FSM issues a start only when the RM adapter is idle, sends exactly 147 accepted samples, then waits for one three-bit class (0–4). No model or filter identity enters the NN. Each active network always executes Raw, FIR, IIR in that order. Geometry receives Q6; Direct CNN and SNN receive Q12 from the existing normalizer. The initial RM is Geometric CNN or SNN. Across frames the scheduler alternates Geo→Direct→SNN and SNN→Direct→Geo, requiring two configuration requests per frame. All nine results use the same snapshotted committed window end, and publish together in fixed model-major/filter-minor order. Deadline miss and fault flags are explicit. Acquisition retains priority on BRAM port B; the PS reads port A independently. The result transport and PL-controlled ICAPE2 infrastructure are implemented; the remaining RMs and hardware verification are pending.
+One transaction = one chronological window of 147 samples, on a 96-bit ready/valid interface (GX GY GZ AX AY AZ, low to high). The static FSM issues a start only when the RM adapter is idle, sends exactly 147 accepted samples, then waits for one three-bit class (0–4). No model or filter identity enters the NN. Each active network always executes Raw, FIR, IIR in that order. Geometry receives Q6; Direct CNN and SNN receive Q12 from the existing normalizer. The initial RM is GeoCNN. Across frames the scheduler alternates Geo→Direct→SNN and SNN→Direct→Geo, requiring two configuration requests per frame. All nine results use the same snapshotted committed window end, and publish together in fixed model-major/filter-minor order. Deadline miss and fault flags are explicit. Acquisition retains priority on BRAM port B; the PS reads port A independently. The result transport and PL-controlled ICAPE2 infrastructure are implemented; the remaining RMs and hardware verification are pending.
 
-The XSim test `sim/tb_inference_scheduler.vhd` exercises the scheduler, network runner, writer, arbiter and normalizer with a synchronous RAM model and a simulated RM/DFX handshake, including wrap, concurrent writes, PS reads and backpressure. It does not measure actual NN or DFX latency.
+The XSim test `sim/tb_inference_scheduler.vhd` exercises the scheduler, network runner with its windows, writer, arbiter and normalizer with a RAM model and a simulated RM/DFX handshake, including samples before arming, window sliding, concurrent writes, PS reads, backpressure and a window overflow. It does not measure actual NN or DFX latency. `sim/tb_window.vhd` tests `imu_window` alone (stride, passes, full buffer, output stalls).
+
+```bash
+export PATH=<Vivado>/bin:$PATH
+xvhdl -2008 VivadoFiles/Inference/window.vhd VivadoFiles/DataHandler/Normalization.vhd VivadoFiles/bramHandling/bram_writer.vhd VivadoFiles/bramHandling/bram_arbiter.vhd VivadoFiles/Inference/network_runner.vhd VivadoFiles/Inference/inference_scheduler.vhd VivadoFiles/DFX/dfx_control.vhd VivadoFiles/DFX/nn_isolation.vhd VivadoFiles/sim/tb_inference_scheduler.vhd VivadoFiles/sim/tb_window.vhd
+xelab -debug off tb_inference_scheduler -s inference && xsim inference -runall
+xelab -debug off tb_window -s window && xsim window -runall
+```
 
 ## Result ring and PC communication
 
-The existing BRAM writer is instantiated a second time for results. Both rings fit in the original 16 KiB BRAM aperture. Port B prioritizes acquisition writes, then result writes, then inference reads; PS uses port A.
+The existing BRAM writer is instantiated a second time for results. Both rings fit in the original 16 KiB BRAM aperture. Port B prioritizes acquisition writes, then result writes; the PS uses port A.
 
 Result region starts at byte 10304 (0x2840), immediately after the sample region. The same four-word header holds committed result count, fault, format magic and capacity. Each of the 256 result slots contains two 32-bit words:
 
@@ -89,12 +104,19 @@ Result count advances only after both words are written. The result ordinal is i
 
 UART packets: sync bytes D3 91, type (1 sample, 2 result, 3 reset, 4 fault), little-endian uint32 sequence, payload and CRC16/CCITT-FALSE (init FFFF). Sample packets are 49 bytes (source index + 18 signed Q6 channels in Raw/FIR/IIR and AX/AY/AZ/GX/GY/GZ order). All other packets are 13 bytes (one uint32 payload). Result payload is the packed status/class word; reset payload is next result ordinal; fault payload encodes the source and code.
 
-Launch `PCFiles/gui/main.py`, use Start Recording, select the UART device and duration (default 10 s). The PC first collects 146 actual history samples, then the requested duration at the measured decimated rate. It waits for the final matching nine-class result, rejects sequence gaps, faults, resets and CRC errors, and saves through the existing NPZ replay format. Acquisition and inference continue independently of the recording dialog. The firmware does not yet transmit hardware model IDs or calibration constants; those are not claimed as verified in the recording metadata. Full on-board UART and DFX validation remains pending.
+Launch `PCFiles/gui/main.py`, use Start Recording, select the UART device and duration (default 10 s). The PC first collects 146 actual history samples, then the requested duration at the measured decimated rate. It waits for the final matching nine-class result, rejects sequence gaps, faults, resets and CRC errors, and saves through the existing NPZ replay format. Acquisition and inference continue independently of the recording dialog. The firmware does not yet transmit hardware model IDs or calibration constants; those are not claimed as verified in the recording metadata. GeoCNN-only on-board UART, repeated DFX reload and stationary inference have passed; full three-RM switching is pending.
 
-## GeoCNN integration verification
+## Verification
 
-Exported current HLS sources without changes. C simulation: 72 feature windows and 480 classification windows, zero differences. XSim of both exported RTL cores plus the common handshake: 15 representative recorded windows spanning all three modes and observed classes, zero mismatches; 24,173–24,229 cycles per window including input gaps in the test. The complete RM synthesized to 7,887 LUTs, 8,774 registers, 9 BRAM tiles and 3 DSPs. The out-of-context post-synthesis setup margin at the 8 ns constraint is +0.299 ns. Standalone placement and routing of the GeoCNN RM within the proposed X1Y0 region passed the internal 8 ns timing constraint: +0.506 ns setup slack, +0.065 ns hold slack, no failing endpoints, 7,636 LUTs, 8,804 registers, 9 BRAM tiles and 3 DSPs. The full DFX implementation, partition-pin routing, static boundary timing and multi-RM verification remain pending.
+The previous hardware build with the acquisition handshake passed 125 MHz
+timing (WNS +0.267 ns, WHS +0.050 ns), burst-input simulation (848 raw
+inputs, 64 complete filtered tuples, 4 decimated commits), and a ten-second
+stationary board recording (490 windows, 1,470 bit-exact classifications,
+no stream faults or missed deadlines).
 
+The direct-register fetcher can deliver irregular or duplicate readouts.
+The existing FPGA FIFO serializes the filter transactions and detects
+overflow; the permanent sensor-internal FIFO acquisition is not implemented.
 
 ## DFX infrastructure
 
@@ -102,13 +124,20 @@ The static DFX.bd uses AMD DFX Controller v1.0 and ICAP arbiter v1.0, as in Assi
 
 `dfx_control.vhd` isolates the partition before raising a trigger, observes the VSM decouple assertion, and waits for deasserted decouple and released module reset before returning cfg_done. Errors or a 10 ms configuration timeout halt the slot with isolation asserted. `nn_isolation.vhd` clamps both directions of the partition data/handshake signals. A capture reset after arming also halts the slot: reload the matching full bitstream before restarting firmware, since the current RM may no longer be GeoCNN.
 
-The default PS build streams acquisition only and leaves DFX disarmed. For the complete build, pass GESTURE_PARTIAL_DIR to setup_integration_vitis.py pointing to the matching genuine Vivado partial binaries geo.bin, direct.bin and snn.bin. The generated ELF embeds the little-endian configuration words in DDR; startup selects ICAP, flushes caches, programs and reads back the DFX tables, verifies the initial GeoCNN slot status, then arms the static PL. All subsequent swaps are triggered by the PL. Never reuse partial bitstreams across incompatible static implementations. Only GeoCNN is available now, so no complete three-RM firmware or hardware reconfiguration has been run.
+The firmware embeds the matching partial binaries as little-endian configuration
+words in DDR. Startup selects ICAP, flushes caches, programs and reads back
+the DFX tables, verifies the initial GeoCNN slot, and arms the static PL.
+Only GeoCNN is integrated today. The complete three-network firmware requires
+both additional real RMs.
 
-The updated existing XSim test includes the real control FSM and isolation with a simulated VSM, exercises two inference rounds/four simulated swaps, and checks sticky error propagation. Its second entity tb_dfx_control covers provisioning, timeout, invalid target, reset and completion. Standalone control implementation at 125 MHz: 29 LUTs, 26 registers, 0 DSPs, WNS +4.518 ns. This does not certify timing of the complete DFX IP, DDR path or partition boundary. Full hardware implementation and partial-bitstream generation remain pending.
+The updated existing XSim test includes the real control FSM and isolation with a simulated VSM, exercises two inference rounds/four simulated swaps, and checks sticky error propagation. Its second entity tb_dfx_control covers provisioning, timeout, invalid target, reset and completion. Standalone control implementation at 125 MHz: 29 LUTs, 26 registers, 0 DSPs, WNS +4.518 ns. This does not certify timing of the complete DFX IP, DDR path or partition boundary. The GeoCNN-only full implementation and matching partial generation have passed.
 
 
 ## GeoCNN-only board bring-up
 
-Until the Direct CNN and SNN partial bitstreams exist, set GESTURE_GEO_TEST=1 when creating the integration project and building its matching Vitis application. The scheduler executes the three genuine GeoCNN classifications for every window, publishes code 7 for the six unavailable results (decoded as -1 on the PC), and requests a reload of the actual GeoCNN RM before the next window. Only bitstream entry 0 is provisioned. The normal three-network scheduler is the default when this environment variable is absent. Do not mix the test ELF and normal hardware build.
+The generated project uses GeoCNN-only DFX testing until the other RMs are
+integrated. The scheduler produces Raw/FIR/IIR GeoCNN classifications,
+publishes code 7 for unavailable results, and reloads the actual GeoCNN
+before the next frame. The firmware mode is derived from that project.
 
 The bring-up test can check real acquisition, UART, integer-reference classification, and repeated ICAPE2 reconfiguration; it cannot verify switching to the unavailable networks. The full bitstream and partial binary must be generated from the same routed design. Connect via JTAG and UART (usually /dev/ttyUSB1), with the IMU connected according to the XDC. Do not press the reset or reconfiguration buttons during the test.

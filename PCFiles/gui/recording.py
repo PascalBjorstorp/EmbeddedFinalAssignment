@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 for folder in (ROOT / "CNN_geo", ROOT / "PCFiles/dataset"):
     sys.path.insert(0, str(folder))
 from geometryFeatures import geometry, cnn_features
+from geometryCnnModel import float_activations
 from imu_compensator import Compensator
 from testDataHandler import DEFAULT_CAL, calibration_constants, coefficients
 from prepareDataset import quantize
@@ -176,13 +177,7 @@ def read_csv(path, progress=lambda *_: None):
                      np.full((len(samples)-HISTORY, 3, 3), UNKNOWN, dtype=np.int8), metadata).validate()
 
 
-def conv(x, weights, bias):
-    padded = np.pad(x, ((0,0), (0,0), (1,1)))
-    return sum(np.einsum("oc,ncl->nol", weights[:, :, k], padded[:, :, k:k+x.shape[-1]])
-               for k in range(3)) + bias[None, :, None]
-
-
-def infer_geometry(recording, model_path=DEFAULT_MODEL, progress=lambda *_: None, missing_only=False):
+def infer_geometry(recording, model_path=DEFAULT_MODEL, progress=lambda *_: None):
     """CPU inference with the actual exported checkpoint; no Torch dependency."""
     with np.load(model_path, allow_pickle=False) as archive:
         model = {k: archive[k] for k in archive.files}
@@ -194,17 +189,12 @@ def infer_geometry(recording, model_path=DEFAULT_MODEL, progress=lambda *_: None
         q = np.lib.stride_tricks.sliding_window_view(recording.samples[:, m], WINDOW, axis=0).transpose(0,2,1)
         for start in range(0, n, 256):
             end = min(start+256, n)
-            indices = np.arange(start, end)
-            if missing_only:
-                indices = indices[recording.predictions[indices, 0, m] == UNKNOWN]
+            indices = np.flatnonzero(recording.predictions[start:end, 0, m] == UNKNOWN) + start
             if not len(indices):
                 continue
             pos = geometry(q[indices], np.full(len(indices), recording.rate))
             z = np.clip((cnn_features(pos)-model["mean"])/model["std"], -10, 10)
-            h = np.maximum(conv(z, model["conv.0.weight"], model["conv.0.bias"]), 0)
-            h = np.maximum(conv(h, model["conv.2.weight"], model["conv.2.bias"]), 0)
-            features = np.concatenate((h.reshape(len(h), 12, 4, 4).mean(-1).reshape(len(h), -1), h.max(-1)), axis=1)
-            h = np.maximum(features@model["head.0.weight"].T+model["head.0.bias"], 0)
+            h = float_activations(model, z)[-1]
             logits = h@model["head.2.weight"].T+model["head.2.bias"]
             recording.predictions[indices, 0, m] = logits.argmax(1)
             progress(f"Geometric CNN · {MODES[m]}", 50+int(48*(m*n+end)/(3*n)))
@@ -224,7 +214,7 @@ def load_recording(path, progress=lambda *_: None):
                       and provenance.get("sha256") == fingerprint(DEFAULT_MODEL))
         # Do not silently mix software results with measured hardware results.
         if np.all(geo == UNKNOWN) and not provenance or same_model:
-            infer_geometry(recording, progress=progress, missing_only=True)
+            infer_geometry(recording, progress=progress)
     return recording
 
 
@@ -259,8 +249,7 @@ def confirm_all(recording, thresholds):
 
 
 def agreed_events(recording, confirmed, events, net, mode):
-    """The events of (net, mode) moved to the first window in which every mode of the network that has predictions has
-    confirmed the same class. Without such a window (the modes never agree) an event stays where it is confirmed."""
+    """Move each reference event to the first agreement across available filters."""
     modes = [m for m in range(confirmed.shape[2]) if np.any(recording.predictions[:, net, m] != UNKNOWN)]
     own = events[net, mode]
     result = []

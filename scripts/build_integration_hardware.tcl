@@ -1,10 +1,13 @@
-# Build only the integration project, never the existing Vivado project.
+# Implement the gesture project and export its matching full/partial hardware.
 set root [file dirname [file dirname [file normalize [info script]]]]
 set out [file join $root Vivado GestureIntegration]
+if {[info exists ::env(INTEGRATION_BUILD_DIR)]} {set out [file normalize $::env(INTEGRATION_BUILD_DIR)]}
 open_project [file join $out VivadoIntegration.xpr]
-set_param general.maxThreads 4
+set jobs 4
+if {[info exists ::env(IMU_JOBS)]} {set jobs $::env(IMU_JOBS)}
+set_param general.maxThreads $jobs
 if {![string match "*write_bitstream Complete*" [get_property STATUS [get_runs impl_1]]]} {
-    launch_runs impl_1 -to_step write_bitstream -jobs 4
+    launch_runs impl_1 -to_step write_bitstream -jobs $jobs
     wait_on_run impl_1
 }
 if {![string match "*write_bitstream Complete*" [get_property STATUS [get_runs impl_1]]]} {error "Implementation failed"}

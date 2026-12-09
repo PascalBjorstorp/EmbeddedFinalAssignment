@@ -28,22 +28,22 @@ use ieee.std_logic_1164.all;
 entity nn_interface is
     port (
         -- clock and reset
-        clk, rst : in std_logic;                                  -- synchronous reset, active high
+        clk, rst : in std_logic;  -- synchronous reset, active high
 
         -- static side (network_runner, through nn_isolation)
-        nn_start, nn_valid : in std_logic;                        -- start a transaction / the sample is valid
-        nn_ready, nn_idle, nn_result_valid : out std_logic;       -- network takes a sample / no transaction / result is valid
-        nn_class : out std_logic_vector(2 downto 0);              -- class number 0..4 of the network
+        nn_start, nn_valid : in std_logic;  -- start a transaction / the sample is valid
+        nn_ready, nn_idle, nn_result_valid : out std_logic;  -- network takes a sample / no transaction / result is valid
+        nn_class : out std_logic_vector(2 downto 0);  -- class number 0..4 of the network
 
         -- HLS network
-        hls_ready, hls_result_valid : in std_logic;               -- network takes a sample / result is valid
+        hls_ready, hls_result_valid : in std_logic;  -- network takes a sample / result is valid
         hls_class : in std_logic_vector(2 downto 0);
-        hls_valid, hls_reset_n : out std_logic                    -- the sample is valid / network reset, active low
+        hls_valid, hls_reset_n : out std_logic  -- the sample is valid / network reset, active low
     );
 end entity;
 
 architecture Behavioral of nn_interface is
-    signal active : std_logic := '0';                               -- a transaction is going on
+    signal active : std_logic := '0';  -- a transaction is going on
 begin
     -- A transaction starts with nn_start and ends with the result of the network.
     process(clk)

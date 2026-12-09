@@ -36,12 +36,12 @@ architecture test of tb_capture_chain is
     signal clk : std_logic := '0';
     signal rst : std_logic := '1';
     signal raw_valid, fir_valid, iir_valid, accepted, comp_done, overflow : std_logic := '0';
-    signal ready : std_logic;                                -- input_ready of filter_sync
+    signal ready : std_logic;  -- input_ready of filter_sync
     signal raw_data, fir_data, iir_data : std_logic_vector(95 downto 0) := (others => '0');
     -- Joined word of filter_sync and the decimated word for the writer (index, Raw, FIR, IIR)
     signal joined, decimated : std_logic_vector(319 downto 0);
     signal joined_valid, decimated_valid : std_logic;
-    signal force_valid : std_logic := '0';                   -- extra write request, to provoke a writer overrun
+    signal force_valid : std_logic := '0';  -- extra write request, to provoke a writer overrun
     signal fault : std_logic_vector(31 downto 0);
     -- Write port of the writer and the BRAM model (16 header words, 256 samples of 10 words)
     signal addr, data : std_logic_vector(31 downto 0);

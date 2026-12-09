@@ -20,6 +20,7 @@ import numpy as np
 from IMUProtocol import DEFAULT_BAUD as CRC_BAUD, Decoder, measure_sample_rate, open_serial
 
 DATA_DIR = Path(__file__).resolve().parents[2] / "Data"
+TEST_DIR = DATA_DIR.parent / "TestData"
 SHAPES = {b"1": "idle", b"2": "square", b"3": "triangle", b"4": "circle", b"5": "stroke"}
 CSV_COLUMNS = ("time_s", "ax", "ay", "az", "gx", "gy", "gz")
 LEGACY_SYNC = b"\xa5"
@@ -52,7 +53,7 @@ def quality(rows, rate, elapsed, shape):
     return None
 
 
-def save_capture(folder, shape, rows, rate, cues, repetition, protocol, session):
+def save_capture(folder, shape, rows, rate, cues, repetition, protocol, session, *, test=False, warning=None):
     folder = folder / shape
     folder.mkdir(parents=True, exist_ok=True)
     name = f"{shape}_{datetime.now():%Y%m%d_%H%M%S_%f}"
@@ -67,6 +68,8 @@ def save_capture(folder, shape, rows, rate, cues, repetition, protocol, session)
                     csv=path.name, sample_rate_hz=rate, samples=len(rows),
                     protocol=protocol, sequence_verified=protocol == "crc",
                     phases=phases, time_basis="sample index / measured rate; cues aligned to UART batches")
+    if test:
+        metadata.update(dataset="independent_test", test_only=True, quality_warning=warning)
     sidecar = path.with_suffix(".json")
     tmp = path.with_suffix(".csv.tmp")
     try:
@@ -96,13 +99,14 @@ def accepted_count(folder, shape):
     return count
 
 
-def record_captures(port, keyboard, folder, rate, repetitions, *, session, crc=True):
+def record_captures(port, keyboard, folder, rate, repetitions, *, session, crc=True, test=False):
     # Reuse the calibration recorder's legacy alignment instead of duplicating framing.
     if not crc:
         from CalibrationRecorder import Stream
         legacy = Stream(False)
     decoder = Decoder() if crc else None
-    lengths = [round(rate * seconds) for _, seconds in PHASES]
+    phases = (("settle", 1), ("before", 4), ("gesture", CAPTURE_SECONDS), ("after", 4)) if test else PHASES
+    lengths = [round(rate * seconds) for _, seconds in phases]
     shape = None
     trial = 0
     phase = 0
@@ -173,13 +177,73 @@ def record_captures(port, keyboard, folder, rate, repetitions, *, session, crc=T
                 if issue:
                     print(f"Rejected: {issue} Repeating {trial+1}/{repetitions}.", flush=True)
                 else:
-                    save_capture(folder, shape, rows, rate, cues, trial+1, "crc" if crc else "legacy", session)
+                    save_capture(folder, shape, rows, rate, cues, trial+1, "crc" if crc else "legacy", session, test=test, warning=issue)
                     trial += 1
                 if trial == repetitions:
                     print(f"Batch complete: {repetitions} {shape} recordings. Choose next shape.", flush=True)
                     shape = None
                 else:
                     begin()
+
+
+def record_fpga_tests(args):
+    sys.path.insert(0, str(DATA_DIR.parent / "PCFiles/gui"))
+    from recording import Recording, HISTORY
+    from stream import capture_serial
+
+    root = TEST_DIR / "fpga"
+    def count(shape):
+        return sum(1 for path in (root / shape).glob("*.npz")
+                   if Recording.load(path).metadata.get("test_only") is True)
+
+    try:
+        while True:
+            print(f"Independent FPGA test | {root}")
+            print(" | ".join(f"{key.decode()} {shape}: {count(shape)}/{args.repetitions}"
+                             for key, shape in SHAPES.items()))
+            key = input("Select shape (q quit): ").strip().lower().encode()
+            if key == b"q":
+                return 0
+            if key not in SHAPES:
+                continue
+            shape = SHAPES[key]
+            folder = root / shape
+            folder.mkdir(parents=True, exist_ok=True)
+            for trial in range(count(shape), args.repetitions):
+                print(f"[{trial+1}/{args.repetitions}] {shape}: WAIT — hold still", flush=True)
+                cues = {}
+                def cue(index, rate):
+                    if index >= round(rate) and "go" not in cues:
+                        cues["go"] = index
+                        print(f"\aGO — {'hold naturally; no deliberate shape' if shape == 'idle' else 'draw ONE ' + shape}", flush=True)
+                    if index >= round(4*rate) and "stop" not in cues:
+                        cues["stop"] = index
+                        print("\aWAIT — stop and hold still", flush=True)
+                rec = capture_serial(args.port, 8, sample_callback=cue)
+                if set(cues) != {"go", "stop"}:
+                    raise ValueError("Missing gesture cue boundaries")
+                go, stop = cues["go"], cues["stop"]
+                rec.metadata.update(dataset="independent_test", test_only=True, shape=shape,
+                                    session=args.session, repetition=trial+1,
+                                    phases=[dict(label="before", start=0., end=go/rec.rate),
+                                            dict(label="gesture", start=go/rec.rate, end=stop/rec.rate),
+                                            dict(label="after", start=stop/rec.rate, end=len(rec.predictions)/rec.rate)],
+                                    cue_sample_indices=dict(go=go+HISTORY, stop=stop+HISTORY),
+                                    label_basis="guided host cues at decoded sample boundaries; not measured motion onset")
+                path = folder / f"{shape}_{datetime.now():%Y%m%d_%H%M%S_%f}.npz"
+                tmp = path.with_suffix(".tmp")
+                try:
+                    rec.save(tmp)
+                    tmp.rename(path)
+                finally:
+                    tmp.unlink(missing_ok=True)
+                print(f"Saved {path.name}", flush=True)
+    except (KeyboardInterrupt, EOFError):
+        print("\nStopped. Completed captures kept.")
+        return 0
+    except (OSError, ValueError) as exc:
+        print(f"FPGA test recording error: {exc}", file=sys.stderr)
+        return 1
 
 
 def main():
@@ -191,9 +255,17 @@ def main():
     parser.set_defaults(crc=True)
     parser.add_argument("--baud", type=int)
     parser.add_argument("--sample-rate", type=float, help="Override measured sample rate in Hz")
-    parser.add_argument("--repetitions", type=int, default=200, help="Target accepted recordings per shape across all sessions")
+    parser.add_argument("--test", action="store_true", help="Independent test set, never saved in Data/")
+    parser.add_argument("--fpga", action="store_true", help="With --test, capture live integrated FPGA samples and predictions")
+    parser.add_argument("--repetitions", type=int, help="Target per class (default: 100 test, 200 training)")
     parser.add_argument("--session", default=datetime.now().strftime("session_%Y%m%d_%H%M%S"))
     args = parser.parse_args()
+    if args.repetitions is None:
+        args.repetitions = 100 if args.test else 200
+    if args.fpga and not args.test:
+        parser.error("--fpga requires --test")
+    if args.test and not args.crc:
+        parser.error("Independent testing requires CRC-verified capture")
     if args.baud is None:
         args.baud = CRC_BAUD if args.crc else LEGACY_BAUD
     if args.repetitions < 1 or args.baud <= 0 or (args.sample_rate is not None and
@@ -201,6 +273,10 @@ def main():
         parser.error("Use positive repetitions/baud and a sample rate between 740 and 850 Hz.")
     if Path(args.session).name != args.session or args.session in ("", ".", ".."):
         parser.error("Session must be a folder name.")
+    if args.fpga:
+        if args.baud != CRC_BAUD or args.sample_rate is not None:
+            parser.error("Integrated capture measures its own rate and uses 4 Mbaud")
+        return record_fpga_tests(args)
     import serial
     try:
         with open_serial(serial, args) as port:
@@ -210,7 +286,7 @@ def main():
             rate = args.sample_rate or measured or 783.645
             if not 740 <= rate <= 850:
                 raise ValueError(f"Unexpected sample rate: {rate:.2f} Hz.")
-            folder = DATA_DIR
+            folder = TEST_DIR / "raw" if args.test else DATA_DIR
             keyboard = sys.stdin.fileno()
             settings = termios.tcgetattr(keyboard) if sys.stdin.isatty() else None
             try:
@@ -221,7 +297,7 @@ def main():
                 for name in SHAPES.values():
                     print(f"{name}: {accepted_count(folder, name)}/{args.repetitions}")
                 print("1 idle | 2 square | 3 triangle | 4 circle | 5 stroke | Esc cancel batch | q quit", flush=True)
-                record_captures(port, keyboard, folder, rate, args.repetitions, session=args.session, crc=args.crc)
+                record_captures(port, keyboard, folder, rate, args.repetitions, session=args.session, crc=args.crc, test=args.test)
             finally:
                 if settings is not None:
                     termios.tcsetattr(keyboard, termios.TCSADRAIN, settings)

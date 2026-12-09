@@ -28,17 +28,17 @@ use ieee.numeric_std.all;
 
 entity bram_writer is
     generic (
-        BUFFER_SAMPLES : positive := 512;       -- slots in the circular buffer
-        WORDS_PER_SAMPLE : positive := 3;       -- 32-bit words of one sample
-        HEADER_BYTES : positive := 4;           -- 4: only the count; 16 or more: count, fault, format magic and capacity
-        BASE_ADDR : natural := 0                -- byte address of the buffer in the BRAM
+        BUFFER_SAMPLES : positive := 512;  -- slots in the circular buffer
+        WORDS_PER_SAMPLE : positive := 3;  -- 32-bit words of one sample
+        HEADER_BYTES : positive := 4;  -- 4: only the count; 16 or more: count, fault, format magic and capacity
+        BASE_ADDR : natural := 0  -- byte address of the buffer in the BRAM
     );
     port (
         clk, rst : in std_logic;
 
         -- sample
         sample_data : in std_logic_vector(32*WORDS_PER_SAMPLE-1 downto 0);
-        sample_valid : in std_logic;                              -- a new sample; it is latched when the writer is idle
+        sample_valid : in std_logic;  -- a new sample; it is latched when the writer is idle
 
         -- BRAM port (through the arbiter)
         bram_addr, bram_din : out std_logic_vector(31 downto 0);
@@ -46,8 +46,8 @@ entity bram_writer is
         bram_we : out std_logic_vector(3 downto 0);
 
         -- optional
-        sample_fault : in std_logic_vector(31 downto 0) := (others => '0');   -- nonzero: the producer reports a fault
-        bram_grant : in std_logic := '1'                          -- the arbiter lets the current write through
+        sample_fault : in std_logic_vector(31 downto 0) := (others => '0');  -- nonzero: the producer reports a fault
+        bram_grant : in std_logic := '1'  -- the arbiter lets the current write through
     );
 end entity;
 
@@ -61,11 +61,11 @@ architecture rtl of bram_writer is
     constant FIRST_SAMPLE_ADDR : unsigned(31 downto 0) := to_unsigned(BASE_ADDR+HEADER_BYTES,32);
     constant LAST_SAMPLE_ADDR : unsigned(31 downto 0) :=
         to_unsigned(BASE_ADDR+HEADER_BYTES+(BUFFER_SAMPLES-1)*SLOT_BYTES,32);
-    signal sample_latched : std_logic_vector(32*WORDS_PER_SAMPLE-1 downto 0);       -- the sample being written
-    signal write_count : unsigned(31 downto 0) := (others => '0');                 -- samples completed so far
-    signal write_addr : unsigned(31 downto 0) := FIRST_SAMPLE_ADDR;               -- byte address of the current slot
-    signal word_index : natural range 0 to WORDS_PER_SAMPLE-1 := 0;               -- word of the sample being written
-    signal fault_latched : std_logic_vector(31 downto 0) := (others => '0');       -- first fault seen; 4 = a sample arrived while busy
+    signal sample_latched : std_logic_vector(32*WORDS_PER_SAMPLE-1 downto 0);  -- the sample being written
+    signal write_count : unsigned(31 downto 0) := (others => '0');  -- samples completed so far
+    signal write_addr : unsigned(31 downto 0) := FIRST_SAMPLE_ADDR;  -- byte address of the current slot
+    signal word_index : natural range 0 to WORDS_PER_SAMPLE-1 := 0;  -- word of the sample being written
+    signal fault_latched : std_logic_vector(31 downto 0) := (others => '0');  -- first fault seen; 4 = a sample arrived while busy
 begin
     assert HEADER_BYTES = 4 or HEADER_BYTES >= 16
         report "Invalid BRAM header size" severity failure;
@@ -94,13 +94,13 @@ begin
             end if;
             if bram_grant = '1' or state = IDLE then
                 case state is
-                    when INIT =>                                -- count word cleared by the output process
+                    when INIT =>  -- count word cleared by the output process
                         if HEADER_BYTES >= 16 then state <= INIT_FAULT;
                         else state <= IDLE; end if;
                     when INIT_FAULT => state <= INIT_CAPACITY;
                     when INIT_CAPACITY => state <= INIT_FORMAT;
                     when INIT_FORMAT => state <= IDLE;
-                    when IDLE =>                                -- a fault goes first, then the next sample
+                    when IDLE =>  -- a fault goes first, then the next sample
                         if HEADER_BYTES >= 16 and (fault_latched /= x"00000000" or sample_fault /= x"00000000") then
                             state <= WRITE_FAULT;
                         elsif sample_valid = '1' then
@@ -112,11 +112,11 @@ begin
                     when WRITE_SAMPLE =>
                         if word_index = WORDS_PER_SAMPLE-1 then state <= COMMIT;
                         else word_index <= word_index+1; end if;
-                    when COMMIT =>                              -- the sample is complete: next slot, wrap at the end
+                    when COMMIT =>  -- the sample is complete: next slot, wrap at the end
                         if write_addr = LAST_SAMPLE_ADDR then write_addr <= FIRST_SAMPLE_ADDR;
                         else write_addr <= write_addr+SLOT_BYTES; end if;
                         state <= IDLE;
-                    when WRITE_FAULT => state <= HALTED;        -- the fault word is the last write
+                    when WRITE_FAULT => state <= HALTED;  -- the fault word is the last write
                     when HALTED => null;
                 end case;
             end if;
@@ -131,18 +131,18 @@ begin
         bram_en <= '1';
         bram_we <= "1111";
         case state is
-            when INIT => null;                                              -- byte 0: count 0
+            when INIT => null;  -- byte 0: count 0
             when INIT_FAULT => bram_addr <= std_logic_vector(to_unsigned(BASE_ADDR+4,32));
             when INIT_CAPACITY =>
                 bram_addr <= std_logic_vector(to_unsigned(BASE_ADDR+12,32));
                 bram_din <= std_logic_vector(to_unsigned(BUFFER_SAMPLES,32));
             when INIT_FORMAT =>
                 bram_addr <= std_logic_vector(to_unsigned(BASE_ADDR+8,32));
-                bram_din <= x"494D5531";                                    -- format magic IMU1
+                bram_din <= x"494D5531";  -- format magic IMU1
             when WRITE_SAMPLE =>
                 bram_addr <= std_logic_vector(write_addr+4*word_index);
                 bram_din <= sample_latched(32*word_index+31 downto 32*word_index);
-            when COMMIT => bram_din <= std_logic_vector(write_count);     -- byte 0: the new count
+            when COMMIT => bram_din <= std_logic_vector(write_count);  -- byte 0: the new count
             when WRITE_FAULT =>
                 bram_addr <= std_logic_vector(to_unsigned(BASE_ADDR+4,32));
                 bram_din <= fault_latched;

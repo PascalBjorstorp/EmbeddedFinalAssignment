@@ -20,13 +20,8 @@ static const int ACTIVATION_MAX = 16383;                    // activations are 1
 #define SEQUENTIAL _Pragma("HLS PIPELINE off")
 #define PRODUCT_PER_CLOCK _Pragma("HLS PIPELINE II=1")
 
-// ============================================================
 // STAGE 1: NETWORK INPUT
-// ============================================================
-// Every product of the block goes through this one multiplier, a single DSP48E1 (25 x 18 bit signed). It is pipelined
-// (3 clocks), so a new product can start every clock. The network has 11,400 MAC slots (the zero padding of the edge
-// positions is skipped inside them), so a window takes about 12,500 clocks with input and pooling; the next window
-// arrives after about 2.5 million.
+// Shared DSP48E1: 25 x 18 bit signed, three-cycle latency, one product per clock.
 static ap_int<43> multiply(ap_int<25> a, ap_int<18> b) {
 #pragma HLS INLINE off
 #pragma HLS PIPELINE II=1
@@ -66,9 +61,7 @@ static void network_input(hls::stream<ap_uint<27> > &features, ap_int<15> z[FEAT
     }
 }
 
-// ============================================================
 // STAGE 2: NETWORK
-// ============================================================
 // accumulator -> activation: round, shift right, ReLU, clip to 14 bit
 template <int SHIFT>
 static ap_uint<14> activation(ap_int<40> accumulator) {
@@ -144,9 +137,7 @@ static void logits_layer(const ap_uint<14> input[HIDDEN_NEURONS], ap_int<32> log
 }
 
 
-// ============================================================
 // STAGE 3: CLASS
-// ============================================================
 // index of the largest logit (idle, square, triangle, circle, stroke), the first one on a tie
 static ap_uint<3> best_class(const ap_int<32> logit[CLASSES]) {
 #pragma HLS INLINE
@@ -162,9 +153,7 @@ static ap_uint<3> best_class(const ap_int<32> logit[CLASSES]) {
     return best;
 }
 
-// ============================================================
 // TOP
-// ============================================================
 // features: 66 words of 27 bit per window from geometry_features. predicted: the class of that window. Free running, no
 // start/done. The 66 words of a window must arrive whole: if some are dropped, every later window is misaligned until reset.
 void geometry_cnn(hls::stream<ap_uint<27> > &features, ap_uint<3> &predicted) {
@@ -173,11 +162,9 @@ void geometry_cnn(hls::stream<ap_uint<27> > &features, ap_uint<3> &predicted) {
 #pragma HLS INTERFACE mode=ap_vld port=predicted
 #pragma HLS ALLOCATION function instances=multiply limit=1      // one multiplier serves every layer
 
-    // -------- 1. network input --------
     ap_int<15> z[FEATURE_CHANNELS][FEATURE_POINTS];
     network_input(features, z);
 
-    // -------- 2. network --------
     ap_uint<14> conv1[CONV_CHANNELS][FEATURE_POINTS], conv2[CONV_CHANNELS][FEATURE_POINTS];
     ap_uint<14> pooled[POOLED_VALUES], hidden[HIDDEN_NEURONS];
     ap_int<32> logit[CLASSES];
@@ -187,6 +174,5 @@ void geometry_cnn(hls::stream<ap_uint<27> > &features, ap_uint<3> &predicted) {
     dense<POOLED_VALUES, HIDDEN_NEURONS, DENSE1_SHIFT>(DENSE1_WEIGHT, DENSE1_BIAS, pooled, hidden);
     logits_layer(hidden, logit);
 
-    // -------- 3. class --------
     predicted = best_class(logit);
 }

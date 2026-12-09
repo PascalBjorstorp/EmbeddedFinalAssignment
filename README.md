@@ -21,7 +21,43 @@ Zynq-7000 device support. The source of truth is `VivadoFiles/`,
 | `AnalysisResults/` | Operational calibration and the plots/tables of its analysis run |
 | `SNN/`, `CNN_direct/` | Spiking and direct-CNN training and search experiments |
 
-## Setup (Linux and Windows)
+## Gesture recognition build
+
+For the integrated FPGA/DFX/GUI application on Linux, run:
+
+```bash
+./setup.sh gesture all
+```
+
+This exports the five HLS cores, creates the complete block design from Tcl,
+implements hardware, exports the matching XSA and GeoCNN partial bitstream,
+and builds the ARM firmware. Only GeoCNN is currently integrated; Direct CNN
+and SNN results remain unavailable rather than being fabricated.
+
+Use `gesture vivado` to create the block designs without implementation,
+`gesture hardware` to implement that project and export its bitstreams/XSA,
+or `gesture software` to build
+the firmware from the exported hardware. All outputs are generated, not
+tracked sources. Choose new output paths for an independent build:
+
+```bash
+INTEGRATION_BUILD_DIR="$PWD/Vivado/new_build" \
+INTEGRATION_VITIS_DIR="$PWD/Vivado/new_build_vitis" \
+./setup.sh gesture all
+```
+
+Both project paths must be fresh for an all-mode build. See
+[Gesture integration](VivadoFiles/GestureIntegration/README.md) for Tcl
+commands, the hardware interface and verification.
+
+```bash
+python3 -m pip install -r PCFiles/gui/requirements.txt
+python3 PCFiles/gui/main.py
+```
+
+Select the UART port and record, or open a saved recording.
+
+## Raw-data acquisition build (Linux and Windows)
 
 Clone the repository and run from its root:
 
@@ -92,7 +128,7 @@ $env:IMU_XSA = (Resolve-Path ".\.build\IMU_data_transmitter_wrapper.xsa").Path
 - `Vivado/IMU_data_transmitter/Vivado.xpr`: open in Vivado to edit the block designs. Setup refuses
   to run while this project folder exists; move that project to a backup first.
 - `Vivado/GestureIntegration/VivadoIntegration.xpr`: gesture inference integration project.
-- `Vivado/ip/`: shared exported HLS IP used by both Vivado projects.
+- `Vivado/ip/`: exported HLS IP for gesture integration.
 - `.build/` (or `IMU_BUILD_DIR`): HLS projects and IP (`ip/`), build logs,
   timing/utilization reports and the exported `IMU_data_transmitter_wrapper.xsa`.
 - `.build/vitis/`: Vitis workspace (platform DataFetcher, application DataTransmitter).

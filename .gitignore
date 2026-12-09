@@ -51,3 +51,7 @@ VitisFiles/hls/CNN_direct/archive.zip
 
 
 VitisFiles/GestureIntegration/
+
+# Local Vivado/HLS diagnostics and generated logs
+/.srcs/
+/logs/

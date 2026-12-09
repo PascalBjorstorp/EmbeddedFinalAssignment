@@ -19,7 +19,7 @@ from pathlib import Path
 
 import numpy as np
 
-from geometryFeatures import CNN_TRAJECTORY_INDICES as IDX, cnn_features, geometry
+from geometryFeatures import CNN_TRAJECTORY_INDICES as IDX, feature_windows
 
 ROOT = Path(__file__).resolve().parents[1]
 HLS_DIR = ROOT / "VitisFiles/hls"
@@ -189,7 +189,7 @@ def standardise(f, c):
 
 def convolve(x, w, b):
     xp = np.pad(x, ((0, 0), (0, 0), (1, 1)))
-    return sum(np.einsum("oc,ncl->nol", w[:, :, k], xp[:, :, k:k + 16]) for k in range(3)) + b[None, :, None]
+    return sum(np.einsum("oc,ncl->nol", w[:, :, k], xp[:, :, k:k + x.shape[-1]]) for k in range(3)) + b[None, :, None]
 
 
 def network(z, c):
@@ -211,11 +211,8 @@ def logits(q6, c, chunk=2000):
 
 def float_activations(net, z):
     """Floating-point forward pass of the exported model, returning the post-ReLU activations."""
-    def conv(x, w, b):
-        xp = np.pad(x, ((0, 0), (0, 0), (1, 1)))
-        return sum(np.einsum("oc,ncl->nol", w[:, :, k], xp[:, :, k:k + 16]) for k in range(3)) + b[None, :, None]
-    h1 = np.maximum(conv(z, net["conv.0.weight"], net["conv.0.bias"]), 0)
-    h2 = np.maximum(conv(h1, net["conv.2.weight"], net["conv.2.bias"]), 0)
+    h1 = np.maximum(convolve(z, net["conv.0.weight"], net["conv.0.bias"]), 0)
+    h2 = np.maximum(convolve(h1, net["conv.2.weight"], net["conv.2.bias"]), 0)
     v = np.concatenate([h2.reshape(len(h2), 12, 4, 4).mean(-1).reshape(len(h2), -1), h2.max(-1)], 1)
     return h1, h2, np.maximum(v @ net["head.0.weight"].T + net["head.0.bias"], 0)
 
@@ -229,7 +226,7 @@ def constants(model, dataset):
     c = {"affine": [affine(scales[i], mean[i], std[i], fv[i]) for i in range(6)]}
     with np.load(dataset) as d:
         train = d["splits"] == "train"
-        windows = np.concatenate([feature_windows(d[f"{m}_q6"][train], d["nn_rate_hz"][train]) for m in MODES])
+        windows = np.concatenate([feature_windows(d[f"{m}_q6"][train], d["nn_rate_hz"][train]).astype(np.float64) for m in MODES])
     z = np.clip((windows - mean[None, :, None]) / std[None, :, None], -10, 10)
     h1, h2, h3 = float_activations(net, z)
     frac = {}
@@ -246,10 +243,6 @@ def constants(model, dataset):
             if not 1 <= c[f"s{i}"] <= 38:           # geometry_cnn.cpp rounds a 40 bit accumulator with (1 << (SHIFT - 1))
                 raise ValueError(f"layer shift {c[f's{i}']} is outside 1..38: the weights do not fit geometry_cnn.cpp")
     return c
-
-
-def feature_windows(q6, rates):
-    return np.concatenate([cnn_features(geometry(q6[i:i + 512], rates[i:i + 512])) for i in range(0, len(q6), 512)]).astype(np.float64)
 
 
 # ---- constants headers and test vectors ----

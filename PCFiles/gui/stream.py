@@ -60,7 +60,7 @@ class Decoder:
         return frames
 
 
-def collect_recording(batches, seconds, source, progress=lambda *_: None):
+def collect_recording(batches, seconds, source, progress=lambda *_: None, *, sample_callback=None):
     """Build a strict recording from timestamped, CRC-checked serial batches."""
     import numpy as np
     from recording import (Recording, WINDOW, HISTORY, NETWORKS, MODES, CLASSES,
@@ -90,6 +90,8 @@ def collect_recording(batches, seconds, source, progress=lambda *_: None):
                 if seq != (first+len(samples)) & MASK:
                     raise ValueError(f"Missing or duplicate IMU sample at {seq}")
                 samples.append(payload[1])
+                if sample_callback is not None and count is not None:
+                    sample_callback(len(samples)-HISTORY-1, rate)
                 if count is not None and len(samples) % 10 == 0:
                     progress("Recording", min(99, int(100*(len(samples)-HISTORY)/count)))
             elif kind == RESULT and first is not None:
@@ -139,7 +141,7 @@ def collect_recording(batches, seconds, source, progress=lambda *_: None):
                      np.asarray(predictions,dtype=np.int8).reshape(-1,3,3),metadata).validate()
 
 
-def capture_serial(port, seconds, progress=lambda *_: None):
+def capture_serial(port, seconds, progress=lambda *_: None, *, sample_callback=None):
     import time
     import serial
 
@@ -159,4 +161,4 @@ def capture_serial(port, seconds, progress=lambda *_: None):
             yield time.monotonic(), frames
     with serial.Serial(port, BAUD, timeout=.05, exclusive=True) as link:
         link.reset_input_buffer()
-        return collect_recording(batches(link), seconds, port, progress)
+        return collect_recording(batches(link), seconds, port, progress, sample_callback=sample_callback)

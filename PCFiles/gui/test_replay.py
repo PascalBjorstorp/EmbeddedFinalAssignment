@@ -116,8 +116,8 @@ def main():
     for mode in range(3):
         window.ref_mode.setCurrentIndex(mode)
         assert window.events == agreed_events(window.recording, confirmed, events, 0, mode)
-        for (index, cls, _), (first, _, _) in zip(window.events, events[0,mode]):
-            assert index >= first and (index == first or all(confirmed[index,0,m] == cls for m in range(3)))   # later: every mode has confirmed it
+        for (index, cls, _), (original_index, _, _) in zip(window.events, events[0,mode]):
+            assert index >= original_index and (index == original_index or all(confirmed[index,0,m] == cls for m in range(3)))   # later: every mode has confirmed it
     assert not window.ref_net.model().item(1).isEnabled()
     assert not window.ref_net.model().item(2).isEnabled()
     window.ref_mode.setCurrentIndex(1)

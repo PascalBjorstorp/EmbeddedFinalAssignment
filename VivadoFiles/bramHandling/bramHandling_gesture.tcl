@@ -11,8 +11,9 @@ create_bd_port -dir I -from 319 -to 0 sample_data
 create_bd_port -dir I sample_valid
 create_bd_port -dir I -from 31 -to 0 sample_fault
 
-# Static inference read interface; arbitration stays with the memory.
-foreach {name dir width} {read_addr I 32 read_request I 1 read_grant O 1 read_data O 32 commit_valid O 1 commit_count O 32 capture_fault O 1 result_bits I 32 result_sequence I 32 result_publish I 1 result_fault I 32} {
+# Static inference interface: what the sample writer commits, and the results to store. The network runner takes its
+# windows from the sample stream (imu_window), not from this memory.
+foreach {name dir width} {commit_valid O 1 commit_count O 32 capture_fault O 1 result_bits I 32 result_sequence I 32 result_publish I 1 result_fault I 32} {
     if {$width == 1} {create_bd_port -dir $dir $name} else {create_bd_port -dir $dir -from [expr {$width-1}] -to 0 $name}
 }
 
@@ -55,10 +56,9 @@ foreach {from to} {bram_addr writer_addr bram_din writer_data bram_en writer_en 
 foreach {from to} {bram_addr addrb bram_din dinb bram_en enb bram_we web} {
     connect_bd_net [get_bd_pins BramArbiter/$from] [get_bd_pins ring_mem/$to]
 }
-foreach port {read_addr read_request read_grant commit_valid commit_count capture_fault} {
+foreach port {commit_valid commit_count capture_fault} {
     connect_bd_net [get_bd_ports $port] [get_bd_pins BramArbiter/$port]
 }
-connect_bd_net [get_bd_pins ring_mem/doutb] [get_bd_ports read_data]
 regenerate_bd_layout
 validate_bd_design
 save_bd_design
