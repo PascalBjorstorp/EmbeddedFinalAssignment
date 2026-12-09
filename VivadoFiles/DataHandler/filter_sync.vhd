@@ -33,35 +33,35 @@ use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 
 entity filter_sync is
-    generic (FILTER_TIMEOUT : positive := 65536);                 -- clocks to wait for a core before fault 0x3
+    generic (FILTER_TIMEOUT : positive := 65536);  -- clocks to wait for a core before fault 0x3
     port (
         -- clock and reset
-        clk, rst : in std_logic;                                  -- synchronous reset, active high
+        clk, rst : in std_logic;  -- synchronous reset, active high
 
         -- outputs of the compensation (Raw), FIR and IIR cores
         raw_data, fir_data, iir_data : in std_logic_vector(95 downto 0);
         raw_valid, fir_valid, iir_valid : in std_logic;
 
         -- joined result
-        data_out : out std_logic_vector(319 downto 0);            -- index & Raw & FIR & IIR
-        data_ready : out std_logic;                               -- one clock pulse: data_out is a new joined sample
-        fault : out std_logic_vector(31 downto 0);                -- 0 = fine, else the error code above
+        data_out : out std_logic_vector(319 downto 0);  -- index & Raw & FIR & IIR
+        data_ready : out std_logic;  -- one clock pulse: data_out is a new joined sample
+        fault : out std_logic_vector(31 downto 0);  -- 0 = fine, else the error code above
 
         -- handshake with the compensation core and the sample FIFO
         sample_accepted, comp_done, fifo_overflow : in std_logic; -- core took a sample / core finished / FIFO lost a sample
-        input_ready : out std_logic                               -- nothing outstanding: the next sample may be taken
+        input_ready : out std_logic  -- nothing outstanding: the next sample may be taken
     );
 end entity;
 
 architecture rtl of filter_sync is
-    type state_t is (WAIT_INPUT,                                    -- nothing outstanding, waiting for the core to take a sample
-                     WAIT_COMP,                                     -- sample taken, waiting for the compensated sample
-                     WAIT_FILTERS,                                  -- Raw sample held, waiting for the FIR and IIR outputs
-                     HALTED);                                       -- protocol error, stays here until reset
+    type state_t is (WAIT_INPUT,  -- nothing outstanding, waiting for the core to take a sample
+                     WAIT_COMP,  -- sample taken, waiting for the compensated sample
+                     WAIT_FILTERS,  -- Raw sample held, waiting for the FIR and IIR outputs
+                     HALTED);  -- protocol error, stays here until reset
     signal state : state_t := WAIT_INPUT;
-    signal raw_q, fir_q, iir_q : std_logic_vector(95 downto 0);     -- the three samples of the joined word
-    signal got_fir, got_iir : std_logic := '0';                     -- FIR / IIR output already received
-    signal source_index, sample_index : unsigned(31 downto 0) := (others => '0'); -- next index / index of the held sample
+    signal raw_q, fir_q, iir_q : std_logic_vector(95 downto 0);  -- the three samples of the joined word
+    signal got_fir, got_iir : std_logic := '0';  -- FIR / IIR output already received
+    signal sample_index : unsigned(31 downto 0) := (others => '1');
     signal wait_cycles : natural range 0 to FILTER_TIMEOUT-1 := 0;  -- clocks spent waiting for a core
 begin
     -- The next sample may only be taken when nothing is outstanding.
@@ -71,20 +71,19 @@ begin
 
     -- Follows one sample from "accepted" to "all three outputs received".
     process(clk)
-        variable have_fir, have_iir : boolean;                      -- output received now or earlier
+        variable have_fir, have_iir : boolean;  -- output received now or earlier
     begin
         if rising_edge(clk) then
             data_ready <= '0';
             if rst = '1' then
                 state <= WAIT_INPUT;
-                source_index <= (others => '0');
-                sample_index <= (others => '0');
+                sample_index <= (others => '1');
                 got_fir <= '0';
                 got_iir <= '0';
                 wait_cycles <= 0;
                 fault <= (others => '0');
             elsif fifo_overflow = '1' and state /= HALTED then
-                fault <= x"00000006";                               -- FIFO overflow
+                fault <= x"00000006";  -- FIFO overflow
                 state <= HALTED;
             else
                 case state is
@@ -105,10 +104,9 @@ begin
                         elsif fir_valid = '1' or iir_valid = '1' then
                             fault <= x"00000001";
                             state <= HALTED;
-                        elsif raw_valid = '1' then                          -- compensated sample arrived: hold it and number it
+                        elsif raw_valid = '1' then  -- compensated sample arrived: hold it and number it
                             raw_q <= raw_data;
-                            sample_index <= source_index;
-                            source_index <= source_index + 1;
+                            sample_index <= sample_index + 1;
                             got_fir <= '0';
                             got_iir <= '0';
                             wait_cycles <= 0;
@@ -130,20 +128,20 @@ begin
                             or (got_iir = '1' and iir_valid = '1') then
                             fault <= x"00000002";
                             state <= HALTED;
-                        elsif have_fir and have_iir then                    -- everything is here: publish the joined word
-                            if fir_valid = '1' then fir_q <= fir_data; end if;
-                            if iir_valid = '1' then iir_q <= iir_data; end if;
-                            data_ready <= '1';
-                            state <= WAIT_INPUT;
-                        elsif wait_cycles = FILTER_TIMEOUT-1 then
-                            fault <= x"00000003";
-                            state <= HALTED;
-                        else                                                -- keep what has arrived and wait for the rest
+                        else
                             if fir_valid = '1' then fir_q <= fir_data; got_fir <= '1'; end if;
                             if iir_valid = '1' then iir_q <= iir_data; got_iir <= '1'; end if;
-                            wait_cycles <= wait_cycles+1;
+                            if have_fir and have_iir then
+                                data_ready <= '1';
+                                state <= WAIT_INPUT;
+                            elsif wait_cycles = FILTER_TIMEOUT-1 then
+                                fault <= x"00000003";
+                                state <= HALTED;
+                            else
+                                wait_cycles <= wait_cycles+1;
+                            end if;
                         end if;
-                    when HALTED => null;                                    -- only a reset leaves this state
+                    when HALTED => null;  -- only a reset leaves this state
                 end case;
             end if;
         end if;

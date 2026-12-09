@@ -19,9 +19,7 @@ static const int SQRT_TABLE = 0, RECIPROCAL_TABLE = 1, SINE_TABLE = 2;     // ro
 #define FOR_EACH_AXIS(i) for (int i = 0; i < 3; i++) _Pragma("HLS PIPELINE II=1")
 #define SEQUENTIAL _Pragma("HLS PIPELINE off")
 
-// ============================================================
 // MULTIPLIER
-// ============================================================
 // The products go through one DSP48E1 (25 x 18 bit signed, wider operand first). It is pipelined (3 clocks), so a new product
 // can start every clock.
 static ap_int<43> multiply(ap_int<25> a, ap_int<18> b) {
@@ -40,9 +38,7 @@ static ap_int<61> multiply_long(ap_int<25> a, ap_int<35> b) {
     return (ap_int<61>(multiply(a, high)) << 17) + multiply(a, low);
 }
 
-// ============================================================
 // LOOKUP TABLES: SQUARE ROOT AND RECIPROCAL
-// ============================================================
 // LOOKUP[table](p / 2^24), p <= 2^24: the top 8 bits of p pick the entry, the low 16 bits interpolate to the next one
 static ap_uint<50> table_entries(ap_uint<2> table, ap_uint<9> index) {
 #pragma HLS INLINE off                                      // the table is read in one place
@@ -92,9 +88,7 @@ static ap_uint<18> reciprocal(ap_uint<W> x, int &shift) {
     return (lookup(RECIPROCAL_TABLE, m) + 64) >> 7;         // 1 / 1.m from the table, 17 bit
 }
 
-// ============================================================
 // STAGE 1: INTEGRATE THE WINDOW (while it streams in)
-// ============================================================
 // Rotation of one step as a quaternion increment. Both gyro samples of the step give the half-angle vector h with
 // length a; the step is the quaternion (cos a, h sin(a) / a) = 1 - one_minus_cos + increment_vector, both Q.20.
 static void rotation_increment(const ap_int<16> gyro[3], const ap_int<16> previous_gyro[3], ap_uint<14> &one_minus_cos,
@@ -173,11 +167,8 @@ static void rotate_acceleration(ap_int<25> q_w, const ap_int<25> q_v[3], const a
     }
 }
 
-// Read the window sample by sample, track the attitude and integrate the world acceleration twice (trapezoid rule):
-//   velocity_sum = 2 * velocity,  position_sum = 4 * position   (no division by 2 or 4 needed)
-// The position sum is kept at the 37 samples named by TRAJECTORY_SLOT; velocity_sum at the end is needed by stage 2.
-// A sample takes about 62 products, so the one multiplier is busy nearly all the time: a new sample starts every 64 clocks
-// (the attitude of the sample before is needed first, but that chain of products is shorter than 64 clocks).
+// Integrate with trapezoidal sums: velocity and position are scaled by 2 and 4.
+// Retain 37 trajectory points and final velocity for endpoint correction (II=64).
 static void integrate_window(hls::stream<ap_uint<96> > &window, ap_int<41> kept[TRAJECTORY_POINTS][3],
                              ap_int<33> velocity_sum[3]) {
 #pragma HLS INLINE off
@@ -227,9 +218,7 @@ static void integrate_window(hls::stream<ap_uint<96> > &window, ap_int<41> kept[
     }
 }
 
-// ============================================================
 // STAGE 2: ENDPOINT VELOCITY CORRECTION
-// ============================================================
 // A gesture ends at rest, so the velocity error at the end is removed linearly: v(j) -= j / 146 * v_end. For the
 // position sums that is - velocity_sum * k^2 / 146 (ENDPOINT_FIX) at sample k. Result: 23 bit positions, 1.6 um per LSB.
 static void correct_endpoint(const ap_int<41> kept[TRAJECTORY_POINTS][3], const ap_int<33> velocity_sum[3],
@@ -248,9 +237,7 @@ static void correct_endpoint(const ap_int<41> kept[TRAJECTORY_POINTS][3], const 
     }
 }
 
-// ============================================================
 // STAGE 3: ARC LENGTH
-// ============================================================
 // segment[k] = length of the straight piece from point k to k + 1, arc[k] = path length up to point k (Q.2 position LSB,
 // saturating at 25 bit). The whole path is arc[SEGMENTS].
 static void arc_lengths(const ap_int<23> position[TRAJECTORY_POINTS][3], ap_uint<27> segment[SEGMENTS],
@@ -272,9 +259,7 @@ static void arc_lengths(const ap_int<23> position[TRAJECTORY_POINTS][3], ap_uint
     }
 }
 
-// ============================================================
 // STAGE 4: RESAMPLE TO 16 POINTS
-// ============================================================
 // Point 0 is the origin, point 15 the end. Point m lies at the arc length m / 15 of the path: find the segment k that
 // holds it, then interpolate between its two ends with t = (target - arc[k]) / segment[k].
 static void resample(const ap_int<23> position[TRAJECTORY_POINTS][3], const ap_uint<27> segment[SEGMENTS],
@@ -308,9 +293,7 @@ static void resample(const ap_int<23> position[TRAJECTORY_POINTS][3], const ap_u
     }
 }
 
-// ============================================================
 // STAGE 5: FEATURES
-// ============================================================
 // points / max(length, 15 mm), Q.14, saturating at 17 bit: the shape no longer depends on its size
 static void normalise_points(const ap_int<23> points[FEATURE_POINTS][3], ap_uint<25> length,
                              ap_int<17> normalised[FEATURE_POINTS][3]) {
@@ -329,10 +312,8 @@ static void normalise_points(const ap_int<23> points[FEATURE_POINTS][3], ap_uint
 }
 
 
-// The 66 feature values, written in this order (Q.22 for chords and closure, Q.2 position LSB for the length):
-//   4 chord channels x 16 points   squared distance between point m and point m + lag (lags 1, 2, 4, 8; at the end the last point is used)
-//   path length
-//   closure                        squared distance between end and start
+// 66 outputs: four 16-point chord channels (lags 1, 2, 4, 8), length, closure.
+// Chords/closure are Q22; length is Q2 in position LSBs.
 static void write_features(const ap_int<17> normalised[FEATURE_POINTS][3], ap_uint<25> length,
                            hls::stream<ap_uint<27> > &features) {
 #pragma HLS INLINE off
@@ -354,9 +335,7 @@ static void write_features(const ap_int<17> normalised[FEATURE_POINTS][3], ap_ui
     features.write(ap_uint<27>((closure + 32) >> 6));
 }
 
-// ============================================================
 // TOP
-// ============================================================
 // window: 147 words of 96 bit from imu_window (gx gy gz in bits 47:0, ax ay az above, int16 Q6), stride 1.
 // features: 66 words of 27 bit per window. Free running, no start/done. A window must arrive whole: if part of one is
 // dropped, every later window is misaligned until the core is reset.
@@ -365,23 +344,19 @@ void geometry_features(hls::stream<ap_uint<96> > &window, hls::stream<ap_uint<27
 #pragma HLS INTERFACE mode=axis port=window
 #pragma HLS INTERFACE mode=axis port=features
 
-    // -------- 1. integrate the window: 37 positions --------
     ap_int<41> kept[TRAJECTORY_POINTS][3];
     ap_int<33> velocity_sum[3];
     integrate_window(window, kept, velocity_sum);
 
-    // -------- 2. endpoint velocity correction --------
     ap_int<23> position[TRAJECTORY_POINTS][3];
     correct_endpoint(kept, velocity_sum, position);
 
-    // -------- 3. arc length, 4. 16 points at equal arc length --------
     ap_uint<27> segment[SEGMENTS];
     ap_uint<25> arc[TRAJECTORY_POINTS];
     arc_lengths(position, segment, arc);
     ap_int<23> points[FEATURE_POINTS][3];
     resample(position, segment, arc, points);
 
-    // -------- 5. features --------
     ap_int<17> normalised[FEATURE_POINTS][3];
     normalise_points(points, arc[SEGMENTS], normalised);
     write_features(normalised, arc[SEGMENTS], features);

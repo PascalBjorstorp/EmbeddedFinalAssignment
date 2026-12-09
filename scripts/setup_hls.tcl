@@ -10,18 +10,17 @@ cd [file join $out hls $core]
 open_project -reset $core
 set_top $core
 add_files [file join $src $core.cpp]
-# C simulation of the cores with a testbench: it replays test_data/<prefix>_in.txt against <prefix>_expected.txt.
-# Further sources are compiled with the testbench: geometry_cnn is tested behind geometry_features.
+# Run tracked regression vectors before synthesis for cores with a testbench.
 set testbench {imu_compensate {tb_imu_compensate.cpp imu_comp} geometry_features {tb_geometry_features.cpp features}
                geometry_cnn {tb_geometry_cnn.cpp geometry ../geometry_features/geometry_features.cpp}}
-set simulate 0
-if {[dict exists $testbench $core]} {
+set simulate [dict exists $testbench $core]
+if {$simulate} {
     lassign [dict get $testbench $core] test_source prefix test_extra
     set test_input [file join $src test_data ${prefix}_in.txt]
     set test_expected [file join $src test_data ${prefix}_expected.txt]
-    set simulate [expr {[file isfile $test_input] && [file isfile $test_expected]}]
-}
-if {$simulate} {
+    if {![file isfile $test_input] || ![file isfile $test_expected]} {
+        error "Missing regression vectors for $core"
+    }
     add_files -tb [file join $src $test_source]
     foreach extra $test_extra {add_files -tb [file join $src $extra]}
 }
@@ -33,7 +32,7 @@ if {$simulate} {
     csim_design -argv "\"$test_input\" \"$test_expected\""
 }
 csynth_design
-export_design -format ip_catalog -output [file join $out ip $core.zip]
+export_design -format ip_catalog
 set dest [file join $out ip $core]
 file delete -force $dest
 file copy [file join $core solution1 impl ip] $dest

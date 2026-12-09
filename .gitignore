@@ -44,3 +44,7 @@ CNN_direct/results/
 
 
 VitisFiles/GestureIntegration/
+
+# Local Vivado/HLS diagnostics and generated logs
+/.srcs/
+/logs/

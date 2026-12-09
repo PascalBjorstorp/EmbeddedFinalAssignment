@@ -29,26 +29,26 @@ use ieee.std_logic_1164.all;
 
 entity decimator is
     generic (
-        FACTOR : positive := 16;                                  -- keep one sample out of FACTOR
-        DATA_WIDTH : positive := 96                               -- width of one sample
+        FACTOR : positive := 16;  -- keep one sample out of FACTOR
+        DATA_WIDTH : positive := 96  -- width of one sample
     );
     port (
         -- clock and reset
         clk        : in  std_logic;
-        rst        : in  std_logic;                               -- synchronous, active high
+        rst        : in  std_logic;  -- synchronous, active high
 
         -- input
         data_in    : in  std_logic_vector(DATA_WIDTH-1 downto 0);
-        activate   : in  std_logic;                               -- data_in holds a new valid sample
+        activate   : in  std_logic;  -- data_in holds a new valid sample
 
         -- output
         data_out   : out std_logic_vector(DATA_WIDTH-1 downto 0); -- the last kept sample
-        data_ready : out std_logic                                -- one clock pulse: data_out is a new sample
+        data_ready : out std_logic  -- one clock pulse: data_out is a new sample
     );
 end decimator;
 
 architecture Behavioral of decimator is
-    signal count : natural range 0 to FACTOR-1 := 0;                -- valid samples seen since the last kept one
+    signal count : natural range 0 to FACTOR-1 := 0;  -- valid samples seen since the last kept one
 begin
     -- Counts the valid samples. Sample 0 of every FACTOR is passed on, the others are skipped.
     process(clk)
@@ -59,11 +59,11 @@ begin
                 count <= 0;
                 data_out <= (others => '0');
             elsif activate = '1' then
-                if count = 0 then                                   -- keep this sample
+                if count = 0 then  -- keep this sample
                     data_out <= data_in;
                     data_ready <= '1';
                 end if;
-                if count = FACTOR-1 then                            -- wrap around after the last skipped sample
+                if count = FACTOR-1 then  -- wrap around after the last skipped sample
                     count <= 0;
                 else
                     count <= count + 1;

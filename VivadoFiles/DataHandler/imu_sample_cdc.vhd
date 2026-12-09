@@ -32,26 +32,26 @@ use xpm.vcomponents.all;
 entity sample_cdc is
     port (
         -- The order is the order of the positional port maps in the testbenches.
-        fetch_clk  : in  std_logic;                               -- write clock, from the IMU fetcher
-        clk        : in  std_logic;                               -- read clock, system clock
-        rst        : in  std_logic;                               -- asynchronous reset, active high
-        data_in    : in  std_logic_vector(95 downto 0);           -- one six-axis sample (fetch_clk domain)
-        activate   : in  std_logic;                               -- data_in is valid: write it to the FIFO (fetch_clk domain)
-        data_out   : out std_logic_vector(95 downto 0);           -- oldest sample in the FIFO (clk domain)
-        data_ready : out std_logic;                               -- data_out is taken this clock (clk domain)
-        rst_out    : out std_logic;                               -- reset for the logic behind the FIFO (clk domain)
-        consume    : in std_logic := '1';                         -- the consumer can take a sample now (clk domain)
-        overflow   : out std_logic                                -- a sample was lost: sticky until reset (clk domain)
+        fetch_clk  : in  std_logic;  -- write clock, from the IMU fetcher
+        clk        : in  std_logic;  -- read clock, system clock
+        rst        : in  std_logic;  -- asynchronous reset, active high
+        data_in    : in  std_logic_vector(95 downto 0);  -- one six-axis sample (fetch_clk domain)
+        activate   : in  std_logic;  -- data_in is valid: write it to the FIFO (fetch_clk domain)
+        data_out   : out std_logic_vector(95 downto 0);  -- oldest sample in the FIFO (clk domain)
+        data_ready : out std_logic;  -- data_out is taken this clock (clk domain)
+        rst_out    : out std_logic;  -- reset for the logic behind the FIFO (clk domain)
+        consume    : in std_logic := '1';  -- the consumer can take a sample now (clk domain)
+        overflow   : out std_logic  -- a sample was lost: sticky until reset (clk domain)
     );
 end sample_cdc;
 
 architecture Behavioral of sample_cdc is
     signal reset_hold : std_logic_vector(7 downto 0) := (others => '1'); -- reset stretched over 8 fetch clocks
-    signal fifo_reset : std_logic := '1';                           -- reset input of the FIFO
-    signal src_ready, dst_reset : std_logic;                        -- fetch side usable / reset of the clk domain
+    signal fifo_reset : std_logic := '1';  -- reset input of the FIFO
+    signal src_ready, dst_reset : std_logic;  -- fetch side usable / reset of the clk domain
     signal ready_sync : std_logic_vector(2 downto 0) := (others => '0'); -- src_ready brought into the clk domain
     signal full, empty, wr_busy, rd_busy, wr_en, rd_en, ready : std_logic; -- FIFO status and enables
-    signal overflow_src : std_logic := '0';                         -- overflow flag in the fetch domain
+    signal overflow_src : std_logic := '0';  -- overflow flag in the fetch domain
     signal overflow_sync : std_logic_vector(2 downto 0) := (others => '0'); -- overflow flag brought into the clk domain
     -- Synchronizer flip-flops: keep them together and exempt from timing
     attribute ASYNC_REG : string;

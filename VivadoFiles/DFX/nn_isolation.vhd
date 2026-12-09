@@ -27,7 +27,7 @@ use ieee.std_logic_1164.all;
 
 entity nn_isolation is
     port (
-        isolate : in std_logic;                                   -- high: cut the partition off (from dfx_control)
+        isolate : in std_logic;  -- high: cut the partition off (from dfx_control)
 
         -- static side to partition
         nn_start, nn_valid : in std_logic;
