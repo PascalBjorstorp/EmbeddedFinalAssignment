@@ -43,7 +43,7 @@ Constants and reset OR use inline HDL. The scheduler is connected to the commit 
 
 `NeuralNetwork/GeoCNN.tcl` creates the first RM using the HLS feature extractor and classifier. The 96-bit input stream and 32-bit physical feature stream use ready/valid handshakes. The feature stream carries 27 useful bits. The partition boundary exposes the free-running core's valid, data, ready, result_valid and class signals, plus the shared clock and reset. Capture reset or deasserted `cfg_ready` holds both cores in reset. The RM sees no filter or model ID.
 
-The first DFX configuration is `config_0`, partition `GestureIntegration_i/NeuralNetwork_0`, default RM `GeoCNN_inst_0`. The provisional floorplan in `NeuralNetwork/floorplan.xdc` reserves the bottom-right clock region X1Y0 with reset after reconfiguration and snapping. X1Y1 remains available to static ICAP logic. Re-evaluate the size when the remaining RMs are synthesized; the partition is not yet a final validated multi-RM floorplan.
+The first DFX configuration is `config_0`, partition `GestureIntegration_i/NeuralNetwork_0`, default RM `GeoCNN_inst_0`. The floorplan in `NeuralNetwork/floorplan.xdc` reserves the bottom-right clock region X1Y0 with reset after reconfiguration and snapping. X1Y1 remains available to static ICAP logic. The build checks timing and static-partition compatibility for all three RMs.
 
 ## Acquisition contract
 
@@ -111,7 +111,7 @@ Result count advances only after both words are written. The result ordinal is i
 
 UART packets: sync bytes D3 91, type (1 sample, 2 result, 3 reset, 4 fault), little-endian uint32 sequence, payload and CRC16/CCITT-FALSE (init FFFF). Sample packets are 49 bytes (source index + 18 signed Q6 channels in Raw/FIR/IIR and AX/AY/AZ/GX/GY/GZ order). All other packets are 13 bytes (one uint32 payload). Result payload is the packed status/class word; reset payload is next result ordinal; fault payload encodes the source and code.
 
-Launch `PCFiles/gui/main.py`, use Start Recording, select the UART device and duration (default 10 s). The PC first collects 146 actual history samples, then the requested duration at the measured decimated rate. It waits for the final matching nine-class result, rejects sequence gaps, faults, resets and CRC errors, and saves through the existing NPZ replay format. Acquisition and inference continue independently of the recording dialog. The firmware does not yet transmit hardware model IDs or calibration constants; those are not claimed as verified in the recording metadata. On-board UART, three-RM switching and stationary inference have passed (see Board test).
+Launch `PCFiles/gui/main.py`, use Start Recording, select the UART device and duration (default 10 s). The PC first collects 146 actual history samples, then the requested duration at the measured decimated rate. It waits for the final matching nine-class result, rejects sequence gaps, faults, resets and CRC errors, and saves through the existing NPZ replay format. Acquisition and inference continue independently of the recording dialog. The firmware does not yet transmit hardware model IDs or calibration constants; those are not claimed as verified in the recording metadata. On-board UART, three-RM switching and stationary inference passed for an earlier build (see Board test); repeat on the new build.
 
 ## Verification
 
@@ -141,7 +141,9 @@ The default build embeds the partials of all three RMs (GeoCNN, direct CNN, SNN)
 
 ## Board test
 
-All three RMs run on the PYNQ-Z2 (Vivado 2025.2, WNS +0.106 ns, WHS +0.016 ns in `impl_1`, `impl_direct` and `impl_snn`).
+An earlier build of all three RMs ran on the PYNQ-Z2 (Vivado 2025.2, WNS +0.106 ns, WHS +0.016 ns in `impl_1`, `impl_direct` and `impl_snn`).
 A 3-minute UART capture after programming: 49.0 samples/s and 49.0 nine-class results/s, every result at most one
 sample behind the newest sample, no deadline misses, faults, sequence gaps or CRC errors. Connect via JTAG and UART (usually /dev/ttyUSB1), with the IMU connected
 according to the XDC.
+
+The current retrained GeoCNN is seed 8128. Its fixed-point validation has 897/897 correct one-shot decisions and 88,032 continuous windows; shortest correct geometric run 32, longest wrong geometric run 14 (confirmation threshold 27). These are validation results, not a fresh on-board measurement.

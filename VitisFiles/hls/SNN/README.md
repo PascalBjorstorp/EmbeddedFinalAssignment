@@ -4,19 +4,16 @@ This Vitis HLS component targets the PYNQ-Z2 (`xc7z020clg400-1`) with an 8 ns cl
 
 ## Class output in GestureIntegration
 
-The free-running `SNNClassify` HLS IP in `SNN_NN` exposes a 3-bit `prediction` and a one-clock `prediction_ap_vld` pulse. It accepts a window whenever 147 samples are transferred on its ready/valid input stream. The class codes are 1 for idle, 2 for square, 3 for triangle, 4 for circle and 5 for stroke. The runner expects 0–4 on the RM's `nn_class` port, so the SNN RM has to subtract 1 from the prediction (invalid codes map to 7). GeoCNN and DirectCNN already emit zero-based classes and connect straight through.
+The free-running `SNNClassify` HLS IP in the `SNN_NN` block design exposes a 3-bit `prediction` and a one-clock `prediction_ap_vld` pulse. It accepts a window whenever 147 samples are transferred on its ready/valid input stream. The class codes are 1 for idle, 2 for square, 3 for triangle, 4 for circle and 5 for stroke. The `snn_class` adapter maps these to 0–4 on the partition's `nn_class` port and maps invalid codes to 7. GeoCNN and Direct CNN already emit zero-based classes.
 
-To synthesize and package this interface, use the same component configuration with the HLS top overridden. Add the exported IP directory to the Vivado IP repository.
+`./setup.sh gesture` builds and packages the streaming `SNNClassify:1.0` IP from the tracked weight header. When the imported golden vectors are present, the setup flow also tests the one-based predictions. To build just the streaming core, run from the repository root:
 
 ```bash
-cd VitisFiles/hls/SNN
-source /tools/2026.1/Vitis/settings64.sh
-work=../../../.build/snn-free-running
-v++ --compile --mode hls --config hls_config.cfg --hls.syn.top=SNNClassify --hls.package.ip.version=1.1 --work_dir "$work"
-vitis-run --mode hls --package --config hls_config.cfg --hls.syn.top=SNNClassify --hls.package.ip.version=1.1 --work_dir "$work"
+IMU_BUILD_DIR="$PWD/.build" IMU_HLS_CORE=SNNClassify \
+  vitis-run --mode hls --tcl scripts/setup_hls.tcl
 ```
 
-Run the C-sim testbench with `--hls.csim.argv=--class-only` and pass the same top override to verify the one-based predictions. Both HLS tops share the exact integer inference function.
+Both HLS tops share the same integer inference function.
 
 ## Golden verification stream
 
@@ -33,7 +30,7 @@ Score order is idle, square, triangle, circle, stroke. Ties choose the first cla
 
 `SNN Classifier` exposes `rst` (synchronous active high), `clk`, `nn_start`, `nn_data[95:0]`, `predict_Ready` and `predictions[2:0]`. Assert `nn_start` on each rising edge that supplies a sample. After 147 accepted samples, wait for the one-clock `predict_Ready` pulse before supplying the next window. Sample gaps within a window are supported. The input lane order is the same as the HLS stream. The prediction is held until the next result and uses 1–5 in the same class order. Argmax uses the integrated scores.
 
-The pulled GestureIntegration DFX partition uses a separate window-start and ready/valid handshake and zero-based class IDs. An adapter is required to use this six-port block inside that partition. The original HLS stream IP is also available in the shared catalog.
+GestureIntegration uses the free-running streaming HLS core and the shared ready/valid interface.
 
 After HLS synthesis, run the following from the repository root to reproduce the standalone package. The first argument is the HLS synthesis work directory.
 
@@ -52,9 +49,9 @@ source /tools/2026.1/Vitis/settings64.sh
 python3 import_golden.py ~/Downloads/SNN_v3_0002_Validated_HLS_Golden.zip
 
 work=../../../.build/snn-v3-0002-hls
-vitis-run --mode hls --csim --config hls_config.cfg --work_dir "$work"
-v++ --compile --mode hls --config hls_config.cfg --work_dir "$work"
-vitis-run --mode hls --cosim --config hls_config.cfg --work_dir "$work" --hls.cosim.argv=--smoke
+vitis-run --mode hls --csim --config hls_config.cfg --hls.syn.top=SNN --work_dir "$work"
+v++ --compile --mode hls --config hls_config.cfg --hls.syn.top=SNN --work_dir "$work"
+vitis-run --mode hls --cosim --config hls_config.cfg --hls.syn.top=SNN --work_dir "$work" --hls.cosim.argv=--smoke
 ```
 
 C-sim replays all 897 windows and compares each of the 4,485 raw output scores, each prediction and all 15 supplied encoder traces. The co-sim command above scores the first window from each mode and skips the remaining RTL transactions. Omit `--hls.cosim.argv=--smoke` for full replay. The vectors start at the normalized Q12 boundary. Raw-IMU-to-Q12 parity is a separate test.

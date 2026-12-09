@@ -33,8 +33,8 @@ For the integrated FPGA/DFX/GUI application on Linux, run:
 This exports the HLS cores, creates the complete block design from Tcl,
 implements the static design with GeoCNN and the direct CNN and SNN as
 reconfigurable modules (one child run each), exports the XSA and the three partial
-bitstreams, and builds the ARM firmware. Every frame runs GeoCNN, the direct CNN
-and the SNN on the Raw, FIR and IIR windows. On the PYNQ-Z2 this keeps up with
+bitstreams, and builds the ARM firmware. The build validates all three timing reports and DFX static compatibility. Every frame runs GeoCNN, the direct CNN
+and the SNN on the Raw, FIR and IIR windows. An earlier board-tested build kept up with
 the 49 Hz sample rate: one nine-class result per sample, at most one sample behind.
 
 Use `gesture vivado` to create the block designs without implementation,
@@ -429,4 +429,4 @@ The active mixture uses 475 clean O, 4,000 A and 2,100 S (1/6, 2/3, 1/6 sampling
 validation set (299 recordings) is unchanged. The pinned release is downloaded
 automatically on first retraining.
 See [training workflow](PCFiles/TRAINING.md) for setup,
-model training and the selected geometric CNN.
+model training and the selected geometric CNN. See also the coworker's [paired SNN training tools](SNN_v2_Paired_Training_Scripts/README.md).
