@@ -14,6 +14,7 @@ from torch.utils.data import DataLoader, TensorDataset
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from PCFiles.dataset.training_dataset import DEFAULT_DATASET, Dataset
+from PCFiles.dataset.source_sampler import SourceBatchSampler
 from VitisFiles.hls.SNN.import_golden import CLASSES, MODES, render_weights
 
 WINDOW = 147
@@ -122,12 +123,22 @@ class SNN(nn.Module):
 def loader(dataset, mode, split, batch_size):
     x, y = dataset.load(mode, split)
     encoded = torch.cat([encode(torch.from_numpy(batch)) for batch in np.array_split(x, (len(x) + 127) // 128)])
-    return DataLoader(TensorDataset(encoded, torch.from_numpy(y.astype(np.int64))),
-                      batch_size=batch_size, shuffle=split == "train")
+    data = TensorDataset(encoded, torch.from_numpy(y.astype(np.int64)))
+    if split == "train" and dataset.mixture is not None:
+        selected = dataset.splits == "train"
+        n = len(dataset.modes) if mode == "mixed" else 1
+        sampler = SourceBatchSampler(np.repeat(dataset.categories[selected], n),
+                                     dataset.mixture["fractions"], batch_size,
+                                     dataset.mixture["steps_per_epoch"], SEED,
+                                     weights=np.repeat(dataset.sampling_weights[selected], n),
+                                     labels=y if dataset.mixture.get("sampling_weight_column") else None)
+        return DataLoader(data, batch_sampler=sampler)
+    return DataLoader(data, batch_size=batch_size, shuffle=split == "train")
 
 
 def train_epoch(model, batches, optimizer, device):
     total_loss = torch.zeros((), device=device)
+    seen = 0
     for inputs, labels in batches:
         optimizer.zero_grad(set_to_none=True)
         scores, rate = model(inputs.to(device))
@@ -136,7 +147,8 @@ def train_epoch(model, batches, optimizer, device):
         nn.utils.clip_grad_norm_(model.parameters(), 1, error_if_nonfinite=True)
         optimizer.step()
         total_loss += loss.detach() * len(labels)
-    return total_loss.item() / len(batches.dataset)
+        seen += len(labels)
+    return total_loss.item() / seen
 
 
 @torch.no_grad()

@@ -101,6 +101,7 @@ def make_training_data(X, y, contexts, mean, std, metadata, indices):
                          torch.as_tensor(y, dtype=torch.long))
     data.source_mixture = mixture
     data.source_categories = metadata["categories"][indices]
+    data.source_weights = metadata["sampling_weights"][indices]
     if mixture is not None:
         ids = metadata["recording_ids"][indices]
         counts = {c:len(np.unique(ids[data.source_categories==c])) for c in "OAS"}
@@ -117,7 +118,8 @@ def training_loader(data, seed):
                           generator=torch.Generator().manual_seed(seed))
     from PCFiles.dataset.source_sampler import SourceBatchSampler
     sampler = SourceBatchSampler(data.source_categories, mixture["fractions"], BATCH_SIZE,
-                                 mixture["steps_per_epoch"], seed)
+                                 mixture["steps_per_epoch"], seed, weights=data.source_weights,
+                                 labels=data.tensors[1].numpy() if mixture.get("sampling_weight_column") else None)
     return DataLoader(data, batch_sampler=sampler)
 
 

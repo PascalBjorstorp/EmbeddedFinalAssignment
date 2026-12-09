@@ -4,10 +4,10 @@ import sys
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
-DATA_PATH = ROOT / ".build/trainingData_OAS/dataset.npz"
+DATA_PATH = ROOT / ".build/trainingData_OAS_v2/dataset.npz"
 ORIGINAL_DATA_PATH = ROOT / "trainingData_mixed/dataset.npz"
 sys.path.insert(0, str(ROOT))
-from PCFiles.dataset.training_dataset import Dataset as SourceDataset
+from PCFiles.dataset.training_dataset import Dataset as SourceDataset, ensure_dataset
 
 CHANNELS = ("ax", "ay", "az", "gx", "gy", "gz")
 CLASSES = {"idle": 0, "square": 1, "triangle": 2, "circle": 3, "stroke": 4}
@@ -28,6 +28,7 @@ def load_data(mode="FIR", split=None, return_metadata=False, dataset_path=None):
     if mode == "mixed" and split == "validation":
         raise ValueError("Choose one preprocessing mode for validation.")
     path = Path(dataset_path) if dataset_path is not None else DATA_PATH
+    path = ensure_dataset(path)
     if not path.is_file():
         raise FileNotFoundError(f"Dataset archive not found: {path}. Run python PCFiles/dataset/prepareTrainingMixture.py from the repository root.")
     # Validate lineage, source counts and fixed split with the same reader as SNN.
@@ -45,6 +46,7 @@ def load_data(mode="FIR", split=None, return_metadata=False, dataset_path=None):
         training_only = data["training_only"]
         categories = np.full(len(labels), "O") if source is None else source.categories
         mixture = None if source is None else source.mixture
+        weights = np.ones(len(labels)) if source is None else source.sampling_weights
 
         if classes != tuple(CLASSES) or channels != CHANNELS or modes != MODES:
             raise ValueError("Dataset class, channel, or preprocessing-mode metadata is unexpected.")
@@ -63,6 +65,7 @@ def load_data(mode="FIR", split=None, return_metadata=False, dataset_path=None):
             sessions = np.repeat(sessions, len(MODES))
             training_only = np.repeat(training_only, len(MODES))
             categories = np.repeat(categories, len(MODES))
+            weights = np.repeat(weights, len(MODES))
             preprocessing_modes = np.tile(np.asarray(MODES), len(labels) // len(MODES))
         else:
             windows = data[f"{mode}_q12"]
@@ -78,6 +81,7 @@ def load_data(mode="FIR", split=None, return_metadata=False, dataset_path=None):
             sessions = sessions[selected]
             training_only = training_only[selected]
             categories = categories[selected]
+            weights = weights[selected]
             preprocessing_modes = preprocessing_modes[selected]
 
     if not len(windows):
@@ -91,6 +95,7 @@ def load_data(mode="FIR", split=None, return_metadata=False, dataset_path=None):
         "splits": splits,
         "categories": categories,
         "mixture": mixture,
+        "sampling_weights": weights,
     }
     result = (list(windows), labels)
     return (*result, metadata) if return_metadata else result
