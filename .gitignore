@@ -30,7 +30,7 @@ Vivado
 *.json
 # Generated setup workspaces
 .build/
-
+.venv
 # Gesture recordings need phase labels, provenance and session metadata.
 !Data/circle/*.json
 !Data/square/*.json
@@ -47,8 +47,12 @@ Vivado
 CNN_direct/results/
 
 
-# Generated Vitis HLS IDE workspace; checked-in sources live at its parent.
+# Direct CNN Vitis component and generated outputs.
+!VitisFiles/hls/CNN_direct/hls_config.cfg
+!VitisFiles/hls/CNN_direct/vitis-comp.json
 VitisFiles/hls/CNN_direct/CNN_direct/
+VitisFiles/hls/CNN_direct/.cache/
+VitisFiles/hls/CNN_direct/.Xil/
 VitisFiles/hls/CNN_direct/.gitignore
 VitisFiles/hls/CNN_direct/archive.zip
 

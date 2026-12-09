@@ -26,3 +26,21 @@ new weights, use the generated header as `VitisFiles/hls/SNN/snn_weights.h` and
 rebuild the SNN IP. The existing golden score vectors belong to the original
 checkpoint and need to be regenerated for score comparisons after switching
 weights.
+
+## Evaluate the independent test recordings
+
+From the repository root, run `python3 SNN/evaluate_test.py`. The script reads
+`TestData/raw`, runs the training export's preprocessing, and scores the
+compensated unfiltered, FIR and IIR windows with the HLS C++ source and its
+current weight header. It needs NumPy, SciPy, g++ and the Vitis HLS headers.
+Use `--vitis-include` if Vitis is installed outside the detected locations.
+
+The evaluator prefers recorded cue metadata. For CSV-only captures it checks
+the sample grid and reconstructs the cues using the recorder's four-second
+lead-in, three-second gesture and four-second follow-through. It retains
+recordings with near-rail ADC samples and reports them. This is software replay
+of cue-aligned windows using the causal filter reference.
+
+By default, `.build/snn-test-results/` contains `summary.json` with accuracy,
+macro F1 and confusion matrices, and `predictions.csv` with the raw Q12 scores
+and class predicted for each recording and mode.

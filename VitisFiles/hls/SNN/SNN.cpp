@@ -215,6 +215,7 @@ void integrate(hls::stream<uint32_t>& spikes1, int32_t scores[snn::classes]) {
             dot[c] = 0;
         }
         ReadoutFeatures: for (int i = 0; i < hidden; ++i) {
+#pragma HLS LOOP_FLATTEN off
 #pragma HLS PIPELINE II=1
             const bool active = (s >> i) & 1U;
             for (int c = 0; c < classes; ++c) {

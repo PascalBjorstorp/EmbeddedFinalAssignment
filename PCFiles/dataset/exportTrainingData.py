@@ -29,6 +29,7 @@ ROOT = Path(__file__).resolve().parents[2]
 CLASSES = ("idle", "square", "triangle", "circle", "stroke")
 MODES = ("unfiltered", "FIR", "IIR")
 SPLITS = ("train", "validation", "test")
+DEFAULT_IIR_DELAY = 0.20
 
 
 def sha256(path):
@@ -144,14 +145,25 @@ def process_record(item):
     if context_near_rail:
         meta = {**meta, "training_only": True}
 
-    # Same integer compensation and floating-point causal filters as prepareDataset.py.
+    streams, windows, raw_indices, starts = preprocess_windows(
+        raw, fs, lo, c, b, num, den, decimation, window, iir_delay)
+    if any(w.shape != (window, 6) for w in windows.values()):
+        raise ValueError(f"{path}: insufficient post-gesture context for {window} samples")
+    return dict(id=r["id"], label=r["label"], path=path, meta=meta, streams=streams,
+                windows=windows, raw_indices=raw_indices, starts=starts,
+                fs=fs, gesture_bounds=(lo, hi), context_near_rail=context_near_rail)
+
+
+def preprocess_windows(raw, fs, lo, c, b, num, den, decimation, window, iir_delay):
+    """Apply the training export's causal processing and cue alignment."""
     # Full-rate states are retained through before/gesture/after; no filtfilt.
+    n0 = c["N0"]
     model = Compensator(c)
     valid = [o[0] for row in raw.astype(np.int16)
              if (o := model.sample(tuple(map(int, row)))) is not None]
     x = np.asarray(valid, dtype=np.float64)
     if x.shape != (len(raw)-n0, 6):
-        raise ValueError(f"{path}: unexpected compensation valid sequence")
+        raise ValueError("Unexpected compensation valid sequence")
     fir = signal.lfilter(b, [1.0], x, axis=0)
     iir = x
     for i in range(1, len(num)-1, 2):
@@ -167,11 +179,7 @@ def process_record(item):
     delays = (0, (len(b)-1)//2, round(iir_delay*fs))
     starts = {m: int(np.searchsorted(raw_indices, lo+d)) for m,d in zip(MODES, delays)}
     windows = {m: streams[m][k:k+window] for m,k in starts.items()}
-    if any(w.shape != (window, 6) for w in windows.values()):
-        raise ValueError(f"{path}: insufficient post-gesture context for {window} samples")
-    return dict(id=r["id"], label=r["label"], path=path, meta=meta, streams=streams,
-                windows=windows, raw_indices=raw_indices, starts=starts,
-                fs=fs, gesture_bounds=(lo, hi), context_near_rail=context_near_rail)
+    return streams, windows, raw_indices, starts
 
 
 def saturation_count(x, mu, k):
@@ -179,14 +187,9 @@ def saturation_count(x, mu, k):
     return int(np.count_nonzero((rounded < -32768) | (rounded > 32767)))
 
 
-def export(args):
-    decimation, hardware_window, hardware_mu, hardware_k = hardware_settings()
-    window = hardware_window if args.window is None else args.window
-    records, skipped = discover(args.data)
-    session_map = json.loads(args.session_splits.read_text()) if args.session_splits else None
-    saved = json.loads(args.assignments_from.read_text()) if args.assignments_from else None
+def preprocessing_constants(calibration):
     # This checks that the chosen calibration matches the actual HLS constants.
-    c = calibration_constants(args.calibration)
+    c = calibration_constants(calibration)
     b = np.asarray(coefficients("FIR_coefficients.h", "B"), dtype=np.float64)
     num = np.asarray(coefficients("IIR_coefficients.h", "NUM")).reshape(-1, 3)
     den = np.asarray(coefficients("IIR_coefficients.h", "DEN")).reshape(-1, 3)
@@ -199,6 +202,16 @@ def export(args):
     for i in (1,3,5):
         if den[i,0] != 1 or np.any(np.abs(np.roots(den[i])) >= 1):
             raise ValueError("Invalid or unstable IIR section")
+    return c, b, num, den
+
+
+def export(args):
+    decimation, hardware_window, hardware_mu, hardware_k = hardware_settings()
+    window = hardware_window if args.window is None else args.window
+    records, skipped = discover(args.data)
+    session_map = json.loads(args.session_splits.read_text()) if args.session_splits else None
+    saved = json.loads(args.assignments_from.read_text()) if args.assignments_from else None
+    c, b, num, den = preprocessing_constants(args.calibration)
     print(f"Preprocessing {len(records)} accepted recordings with {args.jobs} workers.", flush=True)
     tasks = ((r,c,b,num,den,decimation,window,args.iir_delay) for r in records)
     results = []
@@ -333,7 +346,7 @@ def main():
     parser.add_argument("--calibration", type=Path, default=DEFAULT_CAL)
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument("--window", type=int, help="Override the window size from window.vhd")
-    parser.add_argument("--iir-delay", type=float, default=0.20)
+    parser.add_argument("--iir-delay", type=float, default=DEFAULT_IIR_DELAY)
     parser.add_argument("--seed", type=int, default=42)
     split_options = parser.add_mutually_exclusive_group()
     split_options.add_argument("--session-splits", type=Path, help="JSON mapping each session to train, validation or test")
