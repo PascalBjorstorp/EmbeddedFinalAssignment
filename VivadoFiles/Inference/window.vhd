@@ -9,21 +9,23 @@
 -- Target Devices: 
 -- Tool Versions: 
 -- Description: Fixed size sliding windows of IMU samples: samples go in one per transfer and every complete window of
---              G_WINDOW_SIZE samples comes out as a stream, then the window slides on by G_STRIDE samples.
+--              G_WINDOW_SIZE samples comes out as a stream, then the window slides on by G_STRIDE samples. With G_PASSES > 1
+--              the same window is streamed out G_PASSES times before it slides.
 -- 
 -- Dependencies: 
 -- 
 -- Revision:
 -- Revision 0.01 - File Created
+-- Revision 0.02 - G_PASSES: stream every window several times before sliding (one pass per network in network_runner)
 -- Additional Comments:
 -- One transfer is one complete IMU sample (G_NUM_CHANNELS x G_DATA_WIDTH bits).
 -- Both interfaces use synchronous ready/valid. Reset is active high.
 -- No RAM contents are reset. Output data is meaningful only when valid_out = 1.
 -- The buffer is a block RAM ring. The RAM output register is also a one word elastic output stage.
 -- One invalid cycle between successive windows is intentional.
--- network_runner reads its windows straight from the acquisition BRAM, so this block is not instantiated in the integrated
--- design. The PC tools read G_WINDOW_SIZE from this file (PCFiles/dataset/imu_hardware_settings.py): keep the
--- generics in the form 'name : positive := value'.
+-- network_runner instantiates this block three times (Raw, FIR, IIR) next to the acquisition BRAM and streams the windows
+-- to the loaded network. The PC tools read G_WINDOW_SIZE from this file (PCFiles/dataset/imu_hardware_settings.py): keep
+-- the generics in the form 'name : positive := value'.
 -- 
 ----------------------------------------------------------------------------------
 
@@ -36,6 +38,7 @@ entity imu_window is
         G_DATA_WIDTH   : positive := 16;
         G_WINDOW_SIZE  : positive := 147; -- About 3 s at 783.58 Hz / 16.
         G_STRIDE       : positive := 1;                           -- samples the window slides on
+        G_PASSES       : positive := 1;                           -- times a window is streamed out before it slides
         G_BUFFER_SIZE  : positive := 512                          -- samples the RAM holds
     );
     port (
@@ -69,9 +72,12 @@ architecture rtl of imu_window is
     signal used_samples : natural range 0 to G_BUFFER_SIZE := 0;
     -- Number of synchronous RAM reads issued for the current window.
     signal issued : natural range 0 to G_WINDOW_SIZE := 0;
+    -- Passes of the current window that are complete (never more than G_PASSES-1; the range has room for the +1 that
+    -- synthesis checks statically even when G_PASSES is 1).
+    signal passes_done : natural range 0 to G_PASSES := 0;
     signal ram_q : std_logic_vector(C_WIDTH-1 downto 0);            -- RAM output register
     signal out_valid : std_logic := '0';                            -- ram_q holds a sample that is not taken yet
-    signal input_ready, write_en, read_en, take_out, release_window : std_logic; -- enables: write / read / output taken / window done
+    signal input_ready, write_en, read_en, take_out, end_of_pass, slide : std_logic; -- enables: write / read / output taken / pass done / window done
 
     -- Add a constant or small offset, wrapping without a modulo divider.
     -- Requires 1 <= step <= G_BUFFER_SIZE.
@@ -107,8 +113,10 @@ begin
         and issued < G_WINDOW_SIZE
         and (out_valid = '0' or ready_out = '1') else '0';
 
-    -- All N reads have been issued and the last registered word is accepted.
-    release_window <= '1' when take_out = '1' and issued = G_WINDOW_SIZE else '0';
+    -- All N reads have been issued and the last registered word is accepted: the pass is done. After the last pass
+    -- the window slides on.
+    end_of_pass <= '1' when take_out = '1' and issued = G_WINDOW_SIZE else '0';
+    slide <= '1' when end_of_pass = '1' and passes_done = G_PASSES-1 else '0';
 
     -- Simple dual-port synchronous RAM: independent write and read enables.
     -- No read/write address collision: a full buffer prohibits writing,
@@ -136,6 +144,7 @@ begin
                 window_start_ptr <= 0;
                 used_samples <= 0;
                 issued <= 0;
+                passes_done <= 0;
                 out_valid <= '0';
             else
                 -- Independent input path.
@@ -145,7 +154,7 @@ begin
 
                 -- Retire only G_STRIDE samples, after the last output handshake.
                 -- The remaining samples are needed by overlapping windows.
-                if release_window = '1' then
+                if slide = '1' then
                     if write_en = '1' then
                         used_samples <= used_samples-G_STRIDE+1;
                     else
@@ -156,11 +165,16 @@ begin
                 end if;
 
                 -- Read path: one word per clock within a ready window.
-                -- One invalid cycle between successive windows is intentional.
-                if release_window = '1' then
+                -- One invalid cycle between successive passes and windows is intentional.
+                if slide = '1' then
                     window_start_ptr <= advance(window_start_ptr, G_STRIDE);
                     rd_ptr <= advance(window_start_ptr, G_STRIDE);
                     issued <= 0;
+                    passes_done <= 0;
+                elsif end_of_pass = '1' then  -- the same window again
+                    rd_ptr <= window_start_ptr;
+                    issued <= 0;
+                    passes_done <= passes_done+1;
                 elsif read_en = '1' then
                     rd_ptr <= advance(rd_ptr, 1);
                     issued <= issued+1;
