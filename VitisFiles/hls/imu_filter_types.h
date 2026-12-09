@@ -5,6 +5,8 @@
 #include <hls_stream.h>
 #include <cstdint>
 
+// Shared by FIR_lowpass and IIR_lowpass: the 96 bit sample word, the capture of one sample per rising edge of activate,
+// the lane packing and the rounding of the filter result to 16 bit.
 namespace imu_filter {
 
 constexpr int channel_count = 6;
@@ -15,6 +17,8 @@ using coefficient_t = double;
 using arithmetic_t = double;
 using state_t = double;
 
+// Puts data_in into the FIFO once per rising edge of activate. The wire has no backpressure, so a sample that finds the
+// FIFO full is dropped.
 inline void capture_activation(word_t data_in, bool activate, hls::stream<word_t> &samples) {
 #pragma HLS INLINE off
 #pragma HLS PIPELINE II=1
@@ -28,7 +32,8 @@ inline void capture_activation(word_t data_in, bool activate, hls::stream<word_t
     previous_activate = activate;
 }
 
-// Fetcher bus lanes, from least to most significant: GX, GY, GZ, AX, AY, AZ.
+// Splits the 96 bit word into the six signed 16 bit lanes. Fetcher bus lanes, from least to most significant:
+// GX, GY, GZ, AX, AY, AZ.
 inline void unpack(word_t input, sample_t samples[channel_count]) {
 #pragma HLS INLINE
     for (int channel = 0; channel < channel_count; ++channel) {
@@ -38,6 +43,7 @@ inline void unpack(word_t input, sample_t samples[channel_count]) {
     }
 }
 
+// Joins six lanes into the 96 bit word, the inverse of unpack.
 inline word_t pack(const sample_t samples[channel_count]) {
 #pragma HLS INLINE
     word_t output = 0;
@@ -49,6 +55,8 @@ inline word_t pack(const sample_t samples[channel_count]) {
     return output;
 }
 
+// Rounds a filter result to a 16 bit sample: half away from zero, saturating at -32768 and 32767. The same rule is
+// quantize() in PCFiles/dataset/prepareDataset.py (training data) and testDataHandler.py (RTL replay).
 inline sample_t quantize(arithmetic_t value) {
 #pragma HLS INLINE
     constexpr int min_sample = -(1 << (sample_bits - 1));

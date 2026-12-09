@@ -10,7 +10,7 @@ Zynq-7000 device support. The source of truth is `VivadoFiles/`,
 | --- | --- |
 | `VivadoFiles/` | VHDL, constraints and block-design Tcl for the FPGA design |
 | `VitisFiles/application/` | ARM application that streams IMU samples over UART |
-| `VitisFiles/hls/` | Vitis HLS cores: `imu_compensate`, `FIR_lowpass`, `IIR_lowpass`, `geometry_features`, `geometry_cnn`, `direct_cnn` |
+| `VitisFiles/hls/` | Vitis HLS cores: `imu_compensate`, `FIR_lowpass`, `IIR_lowpass`, `geometry_features`, `geometry_cnn`, `direct_cnn` (folder `CNN_direct`). It is a Vitis workspace: open `VitisFiles/hls` and every core is an HLS component (`hls_config.cfg`, `vitis-comp.json`) with C simulation vectors, synthesis and IP packaging set up; build output goes to `<core>/<core>/` and is ignored. |
 | `scripts/`, `setup.sh`, `setup.ps1` | Rebuild the Vivado project, HLS cores and Vitis workspace |
 | `PCFiles/acquisition/` | Serial protocol decoder, recorders and viewers for IMU captures |
 | `PCFiles/dataset/` | Calibration analysis, bit-exact compensator model, training-data generation |
@@ -228,6 +228,16 @@ or overflow ports are exported. The XPM FIFO full/empty and reset-busy
 signals are used internally to control transfers.
 A raw or compensated unfiltered comparison requires its own sampling
 strategy to avoid aliasing.
+
+`FIR_lowpass` and `IIR_lowpass` (`VitisFiles/hls/`) filter in double precision and round to Q6, and that is the
+contract of the training data (`exportTrainingData.py` uses scipy `lfilter` and the same rounding). Their C simulation
+(`tb_FIR_lowpass.cpp`, `tb_IIR_lowpass.cpp`, vectors in `test_data/`) must match
+`PCFiles/dataset/filterVectors.py` exactly; the script also prints how many outputs the training path differs in
+(0 on the current vectors). Regenerate the vectors after the coefficient headers change:
+
+```bash
+python3 PCFiles/dataset/filterVectors.py
+```
 
 ## IMU calibration and gravity compensation (HLS)
 
