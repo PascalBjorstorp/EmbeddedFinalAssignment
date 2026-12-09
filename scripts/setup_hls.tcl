@@ -13,12 +13,6 @@ file mkdir [file join $out ip]
 cd [file join $out hls $core]
 open_project -reset $core
 set_top $core
-add_files [file join $src $core.cpp]
-# Run tracked regression vectors before synthesis for cores with a testbench.
-set testbench {imu_compensate {tb_imu_compensate.cpp imu_comp} geometry_features {tb_geometry_features.cpp features}
-               geometry_cnn {tb_geometry_cnn.cpp geometry ../geometry_features/geometry_features.cpp}}
-set simulate [dict exists $testbench $core]
-if {$simulate} {
 if {$core eq "direct_cnn"} {
     set direct_export [file join $out direct_cnn_hls]
     foreach required {direct_cnn_constants.h validation_input_q12.txt validation_expected_fixed.txt} {
@@ -33,29 +27,26 @@ if {$core eq "direct_cnn"} {
         }
     }
     add_files -cflags "-I$direct_export" [file join $src $core.cpp]
+    add_files -tb [file join $src tb_direct_cnn.cpp]
+    set test_input [file join $direct_export validation_input_q12.txt]
+    set test_expected [file join $direct_export validation_expected_fixed.txt]
+    set simulate 1
 } else {
     add_files [file join $src $core.cpp]
-}
-# C simulation of the cores with a testbench: it replays test_data/<prefix>_in.txt against <prefix>_expected.txt.
-# Further sources are compiled with the testbench: geometry_cnn is tested behind geometry_features.
-set testbench {imu_compensate {tb_imu_compensate.cpp imu_comp} geometry_features {tb_geometry_features.cpp features}
-               geometry_cnn {tb_geometry_cnn.cpp geometry ../geometry_features/geometry_features.cpp}}
-set simulate 0
-if {$core eq "direct_cnn"} {
-    set test_source tb_direct_cnn.cpp
-    set test_extra {}
-    set test_input [file join $out direct_cnn_hls validation_input_q12.txt]
-    set test_expected [file join $out direct_cnn_hls validation_expected_fixed.txt]
-    set simulate 1
-} elseif {[dict exists $testbench $core]} {
-    lassign [dict get $testbench $core] test_source prefix test_extra
-    set test_input [file join $src test_data ${prefix}_in.txt]
-    set test_expected [file join $src test_data ${prefix}_expected.txt]
-    if {![file isfile $test_input] || ![file isfile $test_expected]} {
-        error "Missing regression vectors for $core"
+    set testbench {imu_compensate {tb_imu_compensate.cpp imu_comp} geometry_features {tb_geometry_features.cpp features}
+                   geometry_cnn {tb_geometry_cnn.cpp geometry ../geometry_features/geometry_features.cpp}}
+    set simulate 0
+    if {[dict exists $testbench $core]} {
+        lassign [dict get $testbench $core] test_source prefix test_extra
+        set test_input [file join $src test_data ${prefix}_in.txt]
+        set test_expected [file join $src test_data ${prefix}_expected.txt]
+        if {![file isfile $test_input] || ![file isfile $test_expected]} {
+            error "Missing regression vectors for $core"
+        }
+        add_files -tb [file join $src $test_source]
+        foreach extra $test_extra {add_files -tb [file join $src $extra]}
+        set simulate 1
     }
-    add_files -tb [file join $src $test_source]
-    foreach extra $test_extra {add_files -tb [file join $src $extra]}
 }
 open_solution -reset solution1 -flow_target vivado
 set_part xc7z020clg400-1

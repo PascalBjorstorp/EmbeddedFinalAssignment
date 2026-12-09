@@ -333,26 +333,33 @@ two in `geometry_features`. The next window arrives after about 2.5 million cloc
 ## Direct CNN on the FPGA (HLS)
 
 `CNN_direct/` exports its selected 24:9 activation, 12:3 weight fixed-point
-model and 150 FIR validation windows under `.build/direct_cnn_hls/`. The
-exporter derives a conservative MAC accumulator width for each layer from its
-quantized weights and bias, using the full signed activation range. The
-standalone HLS core consumes one 147-sample signed-Q12 window (AX, AY, AZ,
-GX, GY, GZ) and returns a class ID. It uses the exported normalization
-constants and squared-magnitude operation; it is separate from the geometric
-CNN's Q6 trajectory pipeline.
+model and FIR validation vectors under `.build/direct_cnn_hls/`. The current
+original-only holdout has 299 recordings; all are used for validation, with
+no test subset. The checked-in HLS package still contains 150 vectors from
+the previous split until regenerated. The exporter derives a conservative
+MAC accumulator width for each layer from its quantized weights and bias,
+using the full signed activation range. The standalone HLS core consumes one
+147-sample signed-Q12 window (AX, AY, AZ, GX, GY, GZ) and returns a class ID.
+It uses the exported normalization constants and squared-magnitude
+operation; it is separate from the geometric CNN's Q6 trajectory pipeline.
 
 The checked-in model package is in `VitisFiles/hls/CNN_direct/model/`, so a
 clean checkout can run the HLS flow without the training dataset or checkpoint.
-To regenerate the model package from a newer checkpoint, run the exporter first:
+To retrain using the full validation holdout and regenerate the export:
 
 ```bash
-python CNN_direct/direct_cnn_hls_export.py  # optional: regenerate weights/vectors
+python CNN_direct/cnn_mlp.py
+python CNN_direct/direct_cnn_hls_export.py
 IMU_BUILD_DIR="$PWD/.build" IMU_HLS_CORE=direct_cnn \
     vitis-run --mode hls --tcl scripts/setup_hls.tcl
 ```
 
 The Tcl flow uses a complete `.build/direct_cnn_hls/` export when available;
 otherwise it uses the checked-in model package.
+The exporter writes its results under `.build/`; after confirming the export,
+refresh `VitisFiles/hls/CNN_direct/model/` with `direct_cnn_constants.h`,
+`validation_input_q12.txt`, and `validation_expected_fixed.txt` from that
+directory.
 
 The Tcl flow runs C simulation against the exported fixed-point predictions,
 then synthesizes and exports the `direct_cnn` IP for the PYNQ-Z2. This is an

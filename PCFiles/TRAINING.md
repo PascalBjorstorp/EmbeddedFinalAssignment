@@ -107,10 +107,11 @@ All three use the 9,475 selected training recordings (475 O, 2,000 A,
 quotas of 6/96/26 at batch size 128. The previous extra normalized-domain
 gain/noise augmentation is disabled: A is already sensor-conditioned,
 and O and S should not be silently transformed. The fixed original-only
-holdout is split deterministically into 150 validation and 149 test
-recordings in FIR mode, preserving recording IDs and never moving an
-original generator-fit recording into evaluation. Both parts have been
-used in previous validation experiments; this is not a blind test.
+holdout is used entirely for validation: 299 original recordings in FIR
+mode, preserving recording IDs and never moving an original generator-fit
+recording into evaluation. This is about 38.6% of the 774 original
+recordings. No test subset is created; a separate test set will be added
+when new test recordings are available.
 Each script supports `--dataset` for explicitly selecting an archive and
 `--results` to choose an output directory. Training prints actual source
 draw counts; the direct CNN also writes source_sampling.json.
@@ -132,6 +133,11 @@ worst-case bound over the full signed activation range and quantized weights.
 The current HLS constants and FIR C-simulation vectors are bundled in
 `VitisFiles/hls/CNN_direct/model/`; regenerating them requires the checkpoint,
 preprocessing parameters and validation dataset.
+The checked-in vector bundle currently has 150 windows from the previous
+split. Retrain and re-export to create vectors for the full 299-recording
+validation set before refreshing `direct_cnn_constants.h`,
+`validation_input_q12.txt`, and `validation_expected_fixed.txt` in the
+bundled model directory.
 
 The separate HLS core and testbench are in `VitisFiles/hls/CNN_direct/`.
 Run the repository's Vitis HLS Tcl flow from the root. It uses a complete
