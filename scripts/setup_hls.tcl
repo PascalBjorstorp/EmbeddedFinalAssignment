@@ -51,6 +51,7 @@ if {$core eq "direct_cnn"} {
 open_solution -reset solution1 -flow_target vivado
 set_part xc7z020clg400-1
 create_clock -period 8 -name default
+set_clock_uncertainty 12%
 config_rtl -reset state -reset_level high
 if {$simulate} {
     csim_design -argv "\"$test_input\" \"$test_expected\""

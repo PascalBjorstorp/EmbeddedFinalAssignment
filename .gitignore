@@ -11,16 +11,16 @@ VitisFiles/platform/.rigel_lopper
 VitisFiles/platform/DataFetcher
 VitisFiles/platform/DataFetcherFreqTest*
 
+# Vitis HLS components, workspace VitisFiles/hls: build output (<core>/<core>) and caches are generated.
+VitisFiles/hls/CNN_direct/CNN_direct
 VitisFiles/hls/FIR_lowpass/FIR_lowpass
-VitisFiles/hls/FIR_lowpass/.Xil
-VitisFiles/hls/FIR_lowpass/.cache
 VitisFiles/hls/IIR_lowpass/IIR_lowpass
-VitisFiles/hls/IIR_lowpass/.Xil
-VitisFiles/hls/IIR_lowpass/.cache
 VitisFiles/hls/SNN/SNN
-VitisFiles/hls/SNN/.cache
-VitisFiles/hls/SNN/.Xil
-
+VitisFiles/hls/geometry_cnn/geometry_cnn
+VitisFiles/hls/geometry_features/geometry_features
+VitisFiles/hls/imu_compensate/imu_compensate
+VitisFiles/hls/*/.Xil
+VitisFiles/hls/*/.cache
 
 
 Vivado
@@ -28,6 +28,9 @@ Vivado
 *.pyc
 *.cfg
 *.json
+# ... except the HLS component configuration, which is what makes a core a Vitis component.
+!VitisFiles/hls/*/hls_config.cfg
+!VitisFiles/hls/*/vitis-comp.json
 # Generated setup workspaces
 .build/
 .venv
