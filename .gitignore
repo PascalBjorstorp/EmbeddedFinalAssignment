@@ -66,3 +66,8 @@ VitisFiles/GestureIntegration/
 # Local Vivado/HLS diagnostics and generated logs
 /.srcs/
 /logs/
+
+# Compact report evidence; generated report figures remain under .build.
+!AnalysisResults/classification/*.json
+!AnalysisResults/dataset/*.json
+!AnalysisResults/hardware/*.json

@@ -10,7 +10,7 @@ Zynq-7000 device support. The source of truth is `VivadoFiles/`,
 | --- | --- |
 | `VivadoFiles/` | VHDL, constraints and block-design Tcl for the FPGA design |
 | `VitisFiles/application/` | ARM application that streams IMU samples over UART |
-| `VitisFiles/hls/` | Vitis HLS cores: `imu_compensate`, `FIR_lowpass`, `IIR_lowpass`, `geometry_features`, `geometry_cnn`, `temporal_cnn`, `direct_cnn` (folder `CNN_direct`). It is a Vitis workspace: open `VitisFiles/hls` and every core is an HLS component (`hls_config.cfg`, `vitis-comp.json`) with C simulation vectors, synthesis and IP packaging set up; build output goes to `<core>/<core>/` and is ignored. |
+| `VitisFiles/hls/` | Vitis HLS cores: `imu_compensate`, `FIR_lowpass`, `IIR_lowpass`, `geometry_features`, `geometry_cnn`, `direct_cnn` (folder `CNN_direct`), `SNNClassify` (folder `SNN`). It is a Vitis workspace: open `VitisFiles/hls` and every core is an HLS component (`hls_config.cfg`, `vitis-comp.json`) with C simulation vectors, synthesis and IP packaging set up; build output goes to `<core>/<core>/` and is ignored. |
 | `scripts/`, `setup.sh`, `setup.ps1` | Rebuild the Vivado project, HLS cores and Vitis workspace |
 | `PCFiles/acquisition/` | Serial protocol decoder, recorders and viewers for IMU captures |
 | `PCFiles/dataset/` | Calibration analysis, bit-exact compensator model, training-data generation |
@@ -20,7 +20,6 @@ Zynq-7000 device support. The source of truth is `VivadoFiles/`,
 | `trainingData_mixed/` | Cached, preprocessed original recordings (output of `exportTrainingData.py`) |
 | `AnalysisResults/` | Operational calibration and the plots/tables of its analysis run |
 | `SNN/`, `CNN_direct/` | Fixed SNN training and HLS weight export, and direct-CNN training and HLS export |
-| `CNN_temporal/` | Temporal CNN: training, selected model and its bit-exact fixed-point model |
 
 ## Gesture recognition build
 
@@ -59,6 +58,27 @@ python3 PCFiles/gui/main.py
 ```
 
 Select the UART port and record, or open a saved recording.
+
+## Report data and figures
+
+The three deployed classifiers are GeoCNN, Direct CNN V3 and SNN.
+For the common fixed-point benchmark, dataset provenance, hardware
+optimization results and reproducible plots, see
+[AnalysisResults/README.md](AnalysisResults/README.md).
+
+```bash
+python3 AnalysisResults/generate_figures.py
+```
+
+For existing compatible Vitis workspaces, after implementing all three
+configurations and exporting the matching XSA:
+
+```bash
+python3 scripts/update_partial_bitstreams.py
+```
+
+Rebuild the Vitis application and program the matching full bitstream.
+For changed PS hardware interfaces, regenerate the platform.
 
 ## Raw-data acquisition build (Linux and Windows)
 
@@ -371,10 +391,7 @@ The standalone HLS interface remains one 147-sample signed-Q12 window
 (AX, AY, AZ, GX, GY, GZ) in and a class ID out; it remains separate from the
 geometric CNN's Q6 trajectory pipeline.
 
-The currently checked-in HLS constants and vectors are for the former
-two-layer model, so a clean checkout still builds that legacy implementation.
-Run the exporter to validate the 12-channel checkpoint and write its constants
-and C-simulation vectors directly into the tracked HLS model folder:
+The tracked HLS constants and regression vectors contain the selected V3 model (14-bit weights, 24-bit activations). No retraining is required for a hardware build. To train and export a replacement model:
 
 ```bash
 python CNN_direct/cnn_mlp.py
@@ -391,28 +408,6 @@ tracked HLS model changes, then commit and push them if they are the intended
 model version. The Tcl flow C-simulates against the exported predictions,
 synthesizes the core, and exports the IP. The gesture project loads it as the
 Direct CNN reconfigurable module.
-
-## Temporal CNN on the FPGA (HLS)
-
-`CNN_temporal/` is a compact CNN on the same normalized Q12 window as the direct CNN (AX AY AZ GX GY GZ, 147
-samples): Conv1d 6->16 (kernel 7, stride 4), 16->16 (5, 2), 16->16 (5, 2), each BatchNorm + ReLU, then per channel four
-average bins and the maximum (80 values) -> dense 5. About 62k multiply-accumulates. It is trained on the shared O/A/S
-mixture with physical augmentation (random sensor rotation, speed, gain, noise; `PCFiles/dataset/physical_augment.py`).
-On the 500 independent test recordings (`TestData/`) the selected model (seed chosen by validation loss) scores
-97.8 % raw, 98.4 % FIR, 99.2 % IIR; three training seeds averaged 98.2 %. The direct CNN averaged 95.6 % (three seeds
-without augmentation) and 96.8 % with the time-warp and gain augmentation it now uses.
-
-```bash
-python CNN_temporal/temporal_cnn.py               # train and report validation accuracy
-python CNN_temporal/temporal_cnn_model.py         # HLS constants, vectors and integer validation
-IMU_BUILD_DIR="$PWD/.build" IMU_HLS_CORE=temporal_cnn vitis-run --mode hls --tcl scripts/setup_hls.tcl
-```
-
-`temporal_cnn_model.py` is the bit-exact integer model of `VitisFiles/hls/temporal_cnn/temporal_cnn.cpp` (12-bit
-weights, 14-bit activations, 40-bit accumulators; it checks that no accumulator can overflow for any input). The integer
-model supplies the expected outputs for the 128 windows in the C-simulation bundle. The core exposes a
-96-bit `samples` AXI stream and a 3-bit `predicted` result with `ap_vld`. It builds as a standalone HLS core. Four output channels are computed per clock on four shared DSPs: about 17,300 clocks per
-window (csynth), against about 100,000 for the direct CNN.
 
 ## Training data and classifier
 

@@ -17,13 +17,14 @@ vivado -mode batch -source scripts/build_integration_hardware.tcl
 vitis -s scripts/setup_integration_vitis.py
 ```
 
+Use `python3 scripts/update_partial_bitstreams.py` to refresh the embedded partials in an existing compatible Vitis workspace after Vivado builds all three configurations. Rebuild the application and program the matching full bitstream. For changed hardware interfaces regenerate the platform.
+
 Use a fresh `INTEGRATION_BUILD_DIR` and `INTEGRATION_VITIS_DIR` for an
 independent build. `INTEGRATION_IP_DIR` selects an exported HLS repository.
 The firmware script embeds the three partials (geo, direct, snn) from the same
 hardware output directory. Program the board separately. Never mix partials from different implementations.
 
-`NeuralNetwork/DirectSNN.tcl` creates the other two RMs, `CNN_NN` (direct CNN) and `SNN_NN` (`SNNClassify`, whose
-one-based class goes through `NeuralNetwork/snn_class.vhd`). `impl_1` implements GeoCNN (`config_0`); the child runs
+`NeuralNetwork/DirectSNN.tcl` creates the other two RMs, `CNN_NN` (direct CNN) and `SNN_NN` (`SNNClassify`, returning zero-based classes directly). `impl_1` implements GeoCNN (`config_0`); the child runs
 `impl_direct` and `impl_snn` reuse its static part. `build_integration_hardware.tcl` checks timing in all three runs and
 writes `geo.bin`, `direct.bin` and `snn.bin`, which the firmware embeds.
 

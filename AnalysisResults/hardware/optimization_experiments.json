@@ -1,0 +1,990 @@
+{
+  "geometry_pipeline": {
+    "dataflow_results": [
+      {
+        "name": "first_sample",
+        "rc": 0,
+        "target": 8,
+        "period": 7.978,
+        "slack_8ns": -0.938,
+        "cycles": 12719,
+        "dsp": "2 (~0%)",
+        "bram": "9 (3%)",
+        "ff": "8079 (7%)",
+        "lut": "14350 (26%)",
+        "line": "|+ geometry_features                             |  Timing|                    -|         -|    12720|     -|        no|    12719|  1.018e+05|  -0.94|   9 (3%)|  2 (~0%)|  8079 (7%)|  14350 (26%)|    -|",
+        "integration": []
+      },
+      {
+        "name": "first_mul4",
+        "rc": 0,
+        "target": 8,
+        "period": 7.935,
+        "slack_8ns": -0.895,
+        "cycles": 12904,
+        "dsp": "2 (~0%)",
+        "bram": "9 (3%)",
+        "ff": "8025 (7%)",
+        "lut": "14281 (26%)",
+        "line": "|+ geometry_features                             |  Timing|                    -|         -|    12905|     -|        no|    12904|  1.032e+05|  -0.89|   9 (3%)|  2 (~0%)|  8025 (7%)|  14281 (26%)|    -|",
+        "integration": []
+      },
+      {
+        "name": "df2_32_48",
+        "rc": 0,
+        "target": 8,
+        "period": 8.576,
+        "slack_8ns": -1.536,
+        "cycles": 10398,
+        "dsp": "4 (1%)",
+        "bram": "10 (3%)",
+        "ff": "8174 (7%)",
+        "lut": "14085 (26%)",
+        "line": "|+ geometry_features                                |  Timing|                    -|         -|    10399|     -|        no|    10398|  8.918e+04|  -1.54|  10 (3%)|   4 (1%)|  8174 (7%)|  14085 (26%)|    -|",
+        "integration": [
+          "|   o VITIS_LOOP_178_1                              |       -|                    -|        58|       32|   147|       yes|     4729|  3.783e+04|   7.04|        -|        -|          -|            -|    -|",
+          "|    o VITIS_LOOP_204_2                             |       -|                    -|        57|       48|   147|       yes|     7064|  6.058e+04|   7.04|        -|        -|          -|            -|    -|"
+        ]
+      },
+      {
+        "name": "df3_32_40_24",
+        "rc": 0,
+        "target": 8,
+        "period": 8.505,
+        "slack_8ns": -1.465,
+        "cycles": 8914,
+        "dsp": "5 (2%)",
+        "bram": "10 (3%)",
+        "ff": "8504 (7%)",
+        "lut": "14347 (26%)",
+        "line": "|+ geometry_features                                |  Timing|                    -|         -|     8915|     -|        no|     8914|  7.581e+04|  -1.47|  10 (3%)|   5 (2%)|  8504 (7%)|  14347 (26%)|    -|",
+        "integration": [
+          "|   o VITIS_LOOP_178_1                              |       -|                    -|        58|       32|   147|       yes|     4729|  3.783e+04|   7.04|        -|        -|          -|            -|    -|",
+          "|   o VITIS_LOOP_205_1                              |       -|                    -|        38|       38|   147|       yes|     5586|  4.751e+04|   7.04|        -|        -|          -|            -|    -|",
+          "|    o VITIS_LOOP_224_2                             |       -|                    -|        25|       24|   147|       yes|     3528|  2.822e+04|   7.04|        -|        -|          -|            -|    -|"
+        ]
+      },
+      {
+        "name": "df3_32_48_32",
+        "rc": 0,
+        "target": 8,
+        "period": 8.505,
+        "slack_8ns": -1.465,
+        "cycles": 8914,
+        "dsp": "5 (2%)",
+        "bram": "10 (3%)",
+        "ff": "8562 (8%)",
+        "lut": "14297 (26%)",
+        "line": "|+ geometry_features                                |  Timing|                    -|         -|     8915|     -|        no|     8914|  7.581e+04|  -1.47|  10 (3%)|   5 (2%)|  8562 (8%)|  14297 (26%)|    -|",
+        "integration": [
+          "|   o VITIS_LOOP_178_1                              |       -|                    -|        58|       32|   147|       yes|     4729|  3.783e+04|   7.04|        -|        -|          -|            -|    -|",
+          "|   o VITIS_LOOP_205_1                              |       -|                    -|        38|       38|   147|       yes|     5586|  4.751e+04|   7.04|        -|        -|          -|            -|    -|",
+          "|    o VITIS_LOOP_224_2                             |       -|                    -|        25|       25|   147|       yes|     3675|  2.940e+04|   7.04|        -|        -|          -|            -|    -|"
+        ]
+      },
+      {
+        "name": "df2_40_56",
+        "rc": 0,
+        "target": 8,
+        "period": 8.576,
+        "slack_8ns": -1.536,
+        "cycles": 11563,
+        "dsp": "4 (1%)",
+        "bram": "10 (3%)",
+        "ff": "8131 (7%)",
+        "lut": "14155 (26%)",
+        "line": "|+ geometry_features                                |  Timing|                    -|         -|    11564|     -|        no|    11563|  9.917e+04|  -1.54|  10 (3%)|   4 (1%)|  8131 (7%)|  14155 (26%)|    -|",
+        "integration": [
+          "|   o VITIS_LOOP_178_1                              |       -|                    -|        55|       40|   147|       yes|     5894|  4.715e+04|   7.04|        -|        -|          -|            -|    -|",
+          "|    o VITIS_LOOP_204_2                             |       -|                    -|        57|       56|   147|       yes|     8232|  7.060e+04|   7.04|        -|        -|          -|            -|    -|"
+        ]
+      }
+    ],
+    "target2_results": [
+      {
+        "name": "gyro_cross_reg",
+        "rc": 0,
+        "target": 8,
+        "period": 7.758,
+        "slack_8ns": -0.718,
+        "cycles": 12783,
+        "dsp": "2 (~0%)",
+        "bram": "8 (2%)",
+        "ff": "8831 (8%)",
+        "lut": "14253 (26%)",
+        "line": "|+ geometry_features                             |  Timing|                    -|         -|    12784|     -|        no|    12783|  1.023e+05|  -0.72|   8 (2%)|  2 (~0%)|  8831 (8%)|  14253 (26%)|    -|",
+        "integration": [
+          "|   o VITIS_LOOP_185_2                           |       -|                    -|       160|       64|   147|       yes|     9503|  7.602e+04|   7.04|        -|        -|          -|            -|    -|"
+        ]
+      },
+      {
+        "name": "gyro_cross_tight",
+        "rc": 0,
+        "target": 7.0,
+        "period": 7.758,
+        "slack_8ns": -0.718,
+        "cycles": 13351,
+        "dsp": "2 (~0%)",
+        "bram": "9 (3%)",
+        "ff": "9237 (8%)",
+        "lut": "14244 (26%)",
+        "line": "|+ geometry_features                             |  Timing|                    -|         -|    13352|     -|        no|    13351|  1.036e+05|  -1.60|   9 (3%)|  2 (~0%)|  9237 (8%)|  14244 (26%)|    -|",
+        "integration": [
+          "|   o VITIS_LOOP_185_2                           |       -|                    -|       128|       64|   147|       yes|     9471|  7.348e+04|   6.16|        -|        -|          -|            -|    -|"
+        ]
+      },
+      {
+        "name": "all_input_reg",
+        "rc": 0,
+        "target": 8,
+        "period": 7.758,
+        "slack_8ns": -0.718,
+        "cycles": 12783,
+        "dsp": "2 (~0%)",
+        "bram": "8 (2%)",
+        "ff": "9295 (8%)",
+        "lut": "14245 (26%)",
+        "line": "|+ geometry_features                             |  Timing|                    -|         -|    12784|     -|        no|    12783|  1.023e+05|  -0.72|   8 (2%)|  2 (~0%)|  9295 (8%)|  14245 (26%)|    -|",
+        "integration": [
+          "|   o VITIS_LOOP_191_2                           |       -|                    -|       160|       64|   147|       yes|     9503|  7.602e+04|   7.04|        -|        -|          -|            -|    -|"
+        ]
+      },
+      {
+        "name": "all_input_tight",
+        "rc": 0,
+        "target": 7.0,
+        "period": 7.758,
+        "slack_8ns": -0.718,
+        "cycles": 13351,
+        "dsp": "2 (~0%)",
+        "bram": "9 (3%)",
+        "ff": "9701 (9%)",
+        "lut": "14241 (26%)",
+        "line": "|+ geometry_features                             |  Timing|                    -|         -|    13352|     -|        no|    13351|  1.036e+05|  -1.60|   9 (3%)|  2 (~0%)|  9701 (9%)|  14241 (26%)|    -|",
+        "integration": [
+          "|   o VITIS_LOOP_191_2                           |       -|                    -|       128|       64|   147|       yes|     9471|  7.348e+04|   6.16|        -|        -|          -|            -|    -|"
+        ]
+      }
+    ],
+    "refine_results": [
+      {
+        "name": "bank_qr40",
+        "rc": 0,
+        "period": 6.994,
+        "slack": 0.046,
+        "cycles": 9428,
+        "dsp": "4 (1%)",
+        "bram": "8 (2%)",
+        "ff": "10437 (9%)",
+        "lut": "14410 (27%)",
+        "integration": [
+          "|   o VITIS_LOOP_210_2                           |     -|                    -|       120|       40|   147|       yes|     5959|  4.767e+04|  7.04|        -|        -|           -|            -|    -|"
+        ]
+      },
+      {
+        "name": "bank_qr48",
+        "rc": 0,
+        "period": 6.994,
+        "slack": 0.046,
+        "cycles": 10597,
+        "dsp": "4 (1%)",
+        "bram": "8 (2%)",
+        "ff": "10436 (9%)",
+        "lut": "14460 (27%)",
+        "integration": [
+          "|   o VITIS_LOOP_210_2                           |     -|                    -|       121|       48|   147|       yes|     7128|  5.702e+04|  7.04|        -|        -|           -|            -|    -|"
+        ]
+      },
+      {
+        "name": "bank_quat_cross48",
+        "rc": 0,
+        "period": 7.137,
+        "slack": -0.097,
+        "cycles": 10611,
+        "dsp": "3 (1%)",
+        "bram": "8 (2%)",
+        "ff": "10723 (10%)",
+        "lut": "14394 (27%)",
+        "integration": [
+          "|   o VITIS_LOOP_203_2                           |       -|                    -|       135|       48|   147|       yes|     7142|  5.714e+04|   7.04|        -|        -|            -|            -|    -|"
+        ]
+      },
+      {
+        "name": "bank_quat_cross40",
+        "rc": 0,
+        "period": 7.137,
+        "slack": -0.097,
+        "cycles": 9436,
+        "dsp": "3 (1%)",
+        "bram": "8 (2%)",
+        "ff": "10727 (10%)",
+        "lut": "14363 (26%)",
+        "integration": [
+          "|   o VITIS_LOOP_203_2                           |       -|                    -|       128|       40|   147|       yes|     5967|  4.774e+04|   7.04|        -|        -|            -|            -|    -|"
+        ]
+      },
+      {
+        "name": "bank_qr28",
+        "rc": 0,
+        "period": 6.994,
+        "slack": 0.046,
+        "cycles": 7665,
+        "dsp": "5 (2%)",
+        "bram": "8 (2%)",
+        "ff": "10422 (9%)",
+        "lut": "14536 (27%)",
+        "integration": [
+          "|   o VITIS_LOOP_210_2                           |     -|                    -|       109|       28|   147|       yes|     4196|  3.357e+04|  7.04|        -|        -|           -|            -|    -|"
+        ]
+      }
+    ],
+    "native_results": [
+      {
+        "name": "gyro_cross_recip",
+        "rc": 0,
+        "target": 8,
+        "period": 7.638,
+        "slack_8ns": -0.598,
+        "cycles": 12812,
+        "dsp": "2 (~0%)",
+        "bram": "8 (2%)",
+        "ff": "10211 (9%)",
+        "lut": "14378 (27%)",
+        "line": "|+ geometry_features                             |  Timing|                    -|         -|    12813|     -|        no|    12812|  1.025e+05|  -0.60|   8 (2%)|  2 (~0%)|  10211 (9%)|  14378 (27%)|    -|",
+        "integration": [
+          "|   o VITIS_LOOP_187_2                           |       -|                    -|       159|       64|   147|       yes|     9502|  7.602e+04|   7.04|        -|        -|           -|            -|    -|"
+        ]
+      },
+      {
+        "name": "reg_more",
+        "rc": 0,
+        "target": 8,
+        "period": 7.638,
+        "slack_8ns": -0.598,
+        "cycles": 12813,
+        "dsp": "2 (~0%)",
+        "bram": "8 (2%)",
+        "ff": "12147 (11%)",
+        "lut": "14309 (26%)",
+        "line": "|+ geometry_features                             |  Timing|                    -|         -|    12814|     -|        no|    12813|  1.025e+05|  -0.60|   8 (2%)|  2 (~0%)|  12147 (11%)|  14309 (26%)|    -|",
+        "integration": [
+          "|   o VITIS_LOOP_195_2                           |       -|                    -|       160|       64|   147|       yes|     9503|  7.602e+04|   7.04|        -|        -|            -|            -|    -|"
+        ]
+      },
+      {
+        "name": "reg_more_tight",
+        "rc": 0,
+        "target": 7.0,
+        "period": 7.638,
+        "slack_8ns": -0.598,
+        "cycles": 13381,
+        "dsp": "2 (~0%)",
+        "bram": "9 (3%)",
+        "ff": "12497 (11%)",
+        "lut": "14305 (26%)",
+        "line": "|+ geometry_features                             |  Timing|                    -|         -|    13382|     -|        no|    13381|  1.022e+05|  -1.48|   9 (3%)|  2 (~0%)|  12497 (11%)|  14305 (26%)|    -|",
+        "integration": [
+          "|   o VITIS_LOOP_195_2                           |       -|                    -|       128|       64|   147|       yes|     9471|  7.234e+04|   6.16|        -|        -|            -|            -|    -|"
+        ]
+      },
+      {
+        "name": "native_mul",
+        "rc": 0,
+        "target": 8,
+        "period": 7.006,
+        "slack_8ns": 0.034,
+        "cycles": 12747,
+        "dsp": "78 (35%)",
+        "bram": "8 (2%)",
+        "ff": "9934 (9%)",
+        "lut": "12359 (23%)",
+        "line": "|+ geometry_features                             |     -|                    -|         -|    12748|     -|        no|    12747|  1.020e+05|  0.03|   8 (2%)|  78 (35%)|  9934 (9%)|  12359 (23%)|    -|",
+        "integration": [
+          "|   o VITIS_LOOP_180_2                           |     -|                    -|        96|       64|   147|       yes|     9439|  7.551e+04|  7.04|        -|         -|          -|            -|    -|"
+        ]
+      },
+      {
+        "name": "native_reg",
+        "rc": 0,
+        "target": 8,
+        "period": 7.006,
+        "slack_8ns": 0.034,
+        "cycles": 12748,
+        "dsp": "78 (35%)",
+        "bram": "8 (2%)",
+        "ff": "10930 (10%)",
+        "lut": "12326 (23%)",
+        "line": "|+ geometry_features                             |     -|                    -|         -|    12749|     -|        no|    12748|  1.020e+05|  0.03|   8 (2%)|  78 (35%)|  10930 (10%)|  12326 (23%)|    -|",
+        "integration": [
+          "|   o VITIS_LOOP_190_2                           |     -|                    -|        97|       64|   147|       yes|     9440|  7.552e+04|  7.04|        -|         -|            -|            -|    -|"
+        ]
+      },
+      {
+        "name": "native_mul4",
+        "rc": 0,
+        "target": 8,
+        "period": 7.006,
+        "slack_8ns": 0.034,
+        "cycles": 13055,
+        "dsp": "78 (35%)",
+        "bram": "8 (2%)",
+        "ff": "8677 (8%)",
+        "lut": "11465 (21%)",
+        "line": "|+ geometry_features                             |     -|                    -|         -|    13056|     -|        no|    13055|  1.044e+05|  0.03|   8 (2%)|  78 (35%)|  8677 (8%)|  11465 (21%)|    -|",
+        "integration": [
+          "|   o VITIS_LOOP_180_2                           |     -|                    -|       113|       64|   147|       yes|     9456|  7.565e+04|  7.04|        -|         -|          -|            -|    -|"
+        ]
+      }
+    ],
+    "targeted_results": [
+      {
+        "name": "gyro_reg",
+        "rc": 0,
+        "target": 8,
+        "period": 7.936,
+        "slack_8ns": -0.896,
+        "cycles": 12783,
+        "dsp": "2 (~0%)",
+        "bram": "8 (2%)",
+        "ff": "8402 (7%)",
+        "lut": "14262 (26%)",
+        "line": "|+ geometry_features                             |  Timing|                    -|         -|    12784|     -|        no|    12783|  1.023e+05|  -0.90|   8 (2%)|  2 (~0%)|  8402 (7%)|  14262 (26%)|    -|",
+        "integration": [
+          "|   o VITIS_LOOP_183_2                           |       -|                    -|       160|       64|   147|       yes|     9503|  7.602e+04|   7.04|        -|        -|          -|            -|    -|"
+        ]
+      },
+      {
+        "name": "gyro_reg_tight",
+        "rc": 0,
+        "target": 7.0,
+        "period": 7.936,
+        "slack_8ns": -0.896,
+        "cycles": 13351,
+        "dsp": "2 (~0%)",
+        "bram": "9 (3%)",
+        "ff": "8808 (8%)",
+        "lut": "14249 (26%)",
+        "line": "|+ geometry_features                             |  Timing|                    -|         -|    13352|     -|        no|    13351|  1.060e+05|  -1.78|   9 (3%)|  2 (~0%)|  8808 (8%)|  14249 (26%)|    -|",
+        "integration": [
+          "|   o VITIS_LOOP_183_2                           |       -|                    -|       128|       64|   147|       yes|     9471|  7.517e+04|   6.16|        -|        -|          -|            -|    -|"
+        ]
+      },
+      {
+        "name": "gyro_helper",
+        "rc": 0,
+        "target": 8,
+        "period": 7.936,
+        "slack_8ns": -0.896,
+        "cycles": 12783,
+        "dsp": "2 (~0%)",
+        "bram": "8 (2%)",
+        "ff": "8253 (7%)",
+        "lut": "14270 (26%)",
+        "line": "|+ geometry_features                             |  Timing|                    -|         -|    12784|     -|        no|    12783|  1.023e+05|  -0.90|   8 (2%)|  2 (~0%)|  8253 (7%)|  14270 (26%)|    -|",
+        "integration": [
+          "|   o VITIS_LOOP_190_2                           |       -|                    -|       160|       64|   147|       yes|     9503|  7.602e+04|   7.04|        -|        -|          -|            -|    -|"
+        ]
+      },
+      {
+        "name": "gyro_reg_mul4",
+        "rc": 0,
+        "target": 8,
+        "period": 7.893,
+        "slack_8ns": -0.853,
+        "cycles": 12968,
+        "dsp": "2 (~0%)",
+        "bram": "8 (2%)",
+        "ff": "8352 (7%)",
+        "lut": "14191 (26%)",
+        "line": "|+ geometry_features                             |  Timing|                    -|         -|    12969|     -|        no|    12968|  1.037e+05|  -0.85|   8 (2%)|  2 (~0%)|  8352 (7%)|  14191 (26%)|    -|",
+        "integration": [
+          "|   o VITIS_LOOP_183_2                           |       -|                    -|       172|       64|   147|       yes|     9515|  7.612e+04|   7.04|        -|        -|          -|            -|    -|"
+        ]
+      },
+      {
+        "name": "gyro_reg_ii68",
+        "rc": 0,
+        "target": 8,
+        "period": 7.758,
+        "slack_8ns": -0.718,
+        "cycles": 13330,
+        "dsp": "2 (~0%)",
+        "bram": "8 (2%)",
+        "ff": "8223 (7%)",
+        "lut": "14183 (26%)",
+        "line": "|+ geometry_features                             |  Timing|                    -|         -|    13331|     -|        no|    13330|  1.066e+05|  -0.72|   8 (2%)|  2 (~0%)|  8223 (7%)|  14183 (26%)|    -|",
+        "integration": [
+          "|   o VITIS_LOOP_183_2                           |       -|                    -|       123|       68|   147|       yes|    10050|  8.040e+04|   7.04|        -|        -|          -|            -|    -|"
+        ]
+      }
+    ],
+    "results": [
+      {
+        "name": "table",
+        "rc": 0,
+        "target": 8,
+        "period": 9.233,
+        "slack_8ns": -2.193,
+        "cycles": 12781,
+        "dsp": "2 (~0%)",
+        "bram": "8 (2%)",
+        "ff": "8063 (7%)",
+        "lut": "14233 (26%)",
+        "line": "|+ geometry_features                             |  Timing|                    -|         -|    12782|     -|        no|    12781|  1.180e+05|  -2.19|   8 (2%)|  2 (~0%)|  8063 (7%)|  14233 (26%)|    -|",
+        "integration": [
+          "|   o VITIS_LOOP_184_2                           |       -|                    -|       158|       64|   147|       yes|     9501|  8.772e+04|   7.04|        -|        -|          -|            -|    -|"
+        ]
+      },
+      {
+        "name": "mul4",
+        "rc": 0,
+        "target": 8,
+        "period": 7.935,
+        "slack_8ns": -0.895,
+        "cycles": 12967,
+        "dsp": "2 (~0%)",
+        "bram": "8 (2%)",
+        "ff": "8099 (7%)",
+        "lut": "14205 (26%)",
+        "line": "|+ geometry_features                             |  Timing|                    -|         -|    12968|     -|        no|    12967|  1.037e+05|  -0.89|   8 (2%)|  2 (~0%)|  8099 (7%)|  14205 (26%)|    -|",
+        "integration": [
+          "|   o VITIS_LOOP_181_2                           |       -|                    -|       171|       64|   147|       yes|     9514|  7.611e+04|   7.04|        -|        -|          -|            -|    -|"
+        ]
+      },
+      {
+        "name": "round",
+        "rc": 0,
+        "target": 8,
+        "period": 7.978,
+        "slack_8ns": -0.938,
+        "cycles": 12787,
+        "dsp": "2 (~0%)",
+        "bram": "8 (2%)",
+        "ff": "8663 (8%)",
+        "lut": "14374 (27%)",
+        "line": "|+ geometry_features                             |  Timing|                    -|         -|    12788|     -|        no|    12787|  1.023e+05|  -0.94|   8 (2%)|  2 (~0%)|  8663 (8%)|  14374 (27%)|    -|",
+        "integration": [
+          "|   o VITIS_LOOP_191_2                           |       -|                    -|       164|       64|   147|       yes|     9507|  7.606e+04|   7.04|        -|        -|          -|            -|    -|"
+        ]
+      },
+      {
+        "name": "flp",
+        "rc": 0,
+        "target": 8,
+        "period": 7.978,
+        "slack_8ns": -0.938,
+        "cycles": 12782,
+        "dsp": "2 (~0%)",
+        "bram": "8 (2%)",
+        "ff": "8174 (7%)",
+        "lut": "14276 (26%)",
+        "line": "|+ geometry_features                             |  Timing|                    -|         -|    12783|     -|        no|    12782|  1.023e+05|  -0.94|   8 (2%)|  2 (~0%)|  8174 (7%)|  14276 (26%)|    -|",
+        "integration": [
+          "|   o VITIS_LOOP_181_2                           |       -|                    -|       159|       64|   147|       yes|     9502|  7.602e+04|   7.04|        -|        -|          -|            -|    -|"
+        ]
+      },
+      {
+        "name": "tight",
+        "rc": 0,
+        "target": 7.5,
+        "period": 7.978,
+        "slack_8ns": -0.938,
+        "cycles": 12820,
+        "dsp": "2 (~0%)",
+        "bram": "8 (2%)",
+        "ff": "8448 (7%)",
+        "lut": "14341 (26%)",
+        "line": "|+ geometry_features                             |  Timing|                    -|         -|    12821|     -|        no|    12820|  1.023e+05|  -1.38|   8 (2%)|  2 (~0%)|   8448 (7%)|  14341 (26%)|    -|",
+        "integration": [
+          "|   o VITIS_LOOP_181_2                           |       -|                    -|       153|       64|   147|       yes|     9496|  7.576e+04|   6.60|        -|        -|           -|            -|    -|"
+        ]
+      },
+      {
+        "name": "split_inc",
+        "rc": 0,
+        "target": 8,
+        "period": 7.747,
+        "slack_8ns": -0.707,
+        "cycles": 12733,
+        "dsp": "3 (1%)",
+        "bram": "10 (3%)",
+        "ff": "8254 (7%)",
+        "lut": "14517 (27%)",
+        "line": "|+ geometry_features                             |  Timing|                    -|         -|    12734|     -|        no|    12733|  1.019e+05|  -0.71|  10 (3%)|   3 (1%)|  8254 (7%)|  14517 (27%)|    -|",
+        "integration": [
+          "|   o VITIS_LOOP_184_2                           |       -|                    -|       110|       64|   147|       yes|     9453|  7.562e+04|   7.04|        -|        -|          -|            -|    -|"
+        ]
+      },
+      {
+        "name": "split_rotate",
+        "rc": 0,
+        "target": 8,
+        "period": 7.907,
+        "slack_8ns": -0.867,
+        "cycles": 12745,
+        "dsp": "3 (1%)",
+        "bram": "9 (3%)",
+        "ff": "8442 (7%)",
+        "lut": "14319 (26%)",
+        "line": "|+ geometry_features                             |  Timing|                    -|         -|    12746|     -|        no|    12745|  1.020e+05|  -0.87|   9 (3%)|   3 (1%)|  8442 (7%)|  14319 (26%)|    -|",
+        "integration": [
+          "|   o VITIS_LOOP_184_2                           |       -|                    -|       122|       64|   147|       yes|     9465|  7.572e+04|   7.04|        -|        -|          -|            -|    -|"
+        ]
+      },
+      {
+        "name": "table_mul4",
+        "rc": 0,
+        "target": 8,
+        "period": 9.189,
+        "slack_8ns": -2.149,
+        "cycles": 12962,
+        "dsp": "2 (~0%)",
+        "bram": "8 (2%)",
+        "ff": "7930 (7%)",
+        "lut": "14130 (26%)",
+        "line": "|+ geometry_features                             |  Timing|                    -|         -|    12963|     -|        no|    12962|  1.191e+05|  -2.15|   8 (2%)|  2 (~0%)|  7930 (7%)|  14130 (26%)|    -|",
+        "integration": [
+          "|   o VITIS_LOOP_184_2                           |       -|                    -|       166|       64|   147|       yes|     9509|  8.738e+04|   7.04|        -|        -|          -|            -|    -|"
+        ]
+      },
+      {
+        "name": "ii72",
+        "rc": 0,
+        "target": 8,
+        "period": 7.978,
+        "slack_8ns": -0.938,
+        "cycles": 13915,
+        "dsp": "2 (~0%)",
+        "bram": "8 (2%)",
+        "ff": "7999 (7%)",
+        "lut": "14235 (26%)",
+        "line": "|+ geometry_features                             |  Timing|                    -|         -|    13916|     -|        no|    13915|  1.113e+05|  -0.94|   8 (2%)|  2 (~0%)|  7999 (7%)|  14235 (26%)|    -|",
+        "integration": [
+          "|   o VITIS_LOOP_181_2                           |       -|                    -|       124|       72|   147|       yes|    10635|  8.508e+04|   7.04|        -|        -|          -|            -|    -|"
+        ]
+      },
+      {
+        "name": "ii80",
+        "rc": 0,
+        "target": 8,
+        "period": 7.978,
+        "slack_8ns": -0.938,
+        "cycles": 15079,
+        "dsp": "2 (~0%)",
+        "bram": "8 (2%)",
+        "ff": "8007 (7%)",
+        "lut": "14295 (26%)",
+        "line": "|+ geometry_features                             |  Timing|                    -|         -|    15080|     -|        no|    15079|  1.206e+05|  -0.94|   8 (2%)|  2 (~0%)|  8007 (7%)|  14295 (26%)|    -|",
+        "integration": [
+          "|   o VITIS_LOOP_181_2                           |       -|                    -|       120|       80|   147|       yes|    11799|  9.439e+04|   7.04|        -|        -|          -|            -|    -|"
+        ]
+      }
+    ],
+    "partition_results": [
+      {
+        "name": "bank_att48",
+        "rc": 0,
+        "period": 7.579,
+        "slack": -0.539,
+        "cycles": 10595,
+        "dsp": "3 (1%)",
+        "bram": "8 (2%)",
+        "ff": "10294 (9%)",
+        "lut": "14398 (27%)",
+        "integration": [
+          "|   o VITIS_LOOP_201_2                           |       -|                    -|       119|       48|   147|       yes|     7126|  5.701e+04|   7.04|        -|        -|           -|            -|    -|"
+        ]
+      },
+      {
+        "name": "bank_quat48",
+        "rc": 0,
+        "period": 7.435,
+        "slack": -0.395,
+        "cycles": 10608,
+        "dsp": "3 (1%)",
+        "bram": "8 (2%)",
+        "ff": "10294 (9%)",
+        "lut": "14399 (27%)",
+        "integration": [
+          "|   o VITIS_LOOP_201_2                           |       -|                    -|       132|       48|   147|       yes|     7139|  5.711e+04|   7.04|        -|        -|           -|            -|    -|"
+        ]
+      },
+      {
+        "name": "bank_qr32",
+        "rc": 0,
+        "period": 6.994,
+        "slack": 0.046,
+        "cycles": 8247,
+        "dsp": "5 (2%)",
+        "bram": "8 (2%)",
+        "ff": "10408 (9%)",
+        "lut": "14549 (27%)",
+        "integration": [
+          "|   o VITIS_LOOP_210_2                           |     -|                    -|       107|       32|   147|       yes|     4778|  3.822e+04|  7.04|        -|        -|           -|            -|    -|"
+        ]
+      },
+      {
+        "name": "bank_att40",
+        "rc": 0,
+        "period": 7.579,
+        "slack": -0.539,
+        "cycles": 9411,
+        "dsp": "4 (1%)",
+        "bram": "8 (2%)",
+        "ff": "10219 (9%)",
+        "lut": "14487 (27%)",
+        "integration": [
+          "|   o VITIS_LOOP_201_2                           |       -|                    -|       103|       40|   147|       yes|     5942|  4.754e+04|   7.04|        -|        -|           -|            -|    -|"
+        ]
+      },
+      {
+        "name": "bank_rotate48",
+        "rc": 0,
+        "period": 7.02,
+        "slack": 0.02,
+        "cycles": 10417,
+        "dsp": "3 (1%)",
+        "bram": "8 (2%)",
+        "ff": "9719 (9%)",
+        "lut": "14525 (27%)",
+        "integration": [
+          "|   o VITIS_LOOP_194_2                           |     -|                    -|       100|       48|   147|       yes|     7107|  5.686e+04|  7.04|        -|        -|          -|            -|    -|"
+        ]
+      }
+    ],
+    "rotate_results": [
+      {
+        "name": "bank_rotate40",
+        "rc": 0,
+        "period": 7.02,
+        "slack": 0.02,
+        "cycles": 9249,
+        "dsp": "3 (1%)",
+        "bram": "8 (2%)",
+        "ff": "10124 (9%)",
+        "lut": "14610 (27%)",
+        "integration": [
+          "|   o VITIS_LOOP_194_2                           |     -|                    -|       100|       40|   147|       yes|     5939|  4.751e+04|  7.04|        -|        -|           -|            -|    -|"
+        ]
+      },
+      {
+        "name": "bank_rotate32",
+        "rc": 0,
+        "period": 7.092,
+        "slack": -0.052,
+        "cycles": 8081,
+        "dsp": "3 (1%)",
+        "bram": "8 (2%)",
+        "ff": "10090 (9%)",
+        "lut": "14591 (27%)",
+        "integration": [
+          "|   o VITIS_LOOP_194_2                           |       -|                    -|       100|       32|   147|       yes|     4771|  3.817e+04|   7.04|        -|        -|           -|            -|    -|"
+        ]
+      },
+      {
+        "name": "bank_rotate44",
+        "rc": 0,
+        "period": 7.02,
+        "slack": 0.02,
+        "cycles": 9830,
+        "dsp": "3 (1%)",
+        "bram": "8 (2%)",
+        "ff": "9813 (9%)",
+        "lut": "14528 (27%)",
+        "integration": [
+          "|   o VITIS_LOOP_194_2                           |     -|                    -|        97|       44|   147|       yes|     6520|  5.216e+04|  7.04|        -|        -|          -|            -|    -|"
+        ]
+      },
+      {
+        "name": "bank_rotate36",
+        "rc": 0,
+        "period": 7.02,
+        "slack": 0.02,
+        "cycles": 8662,
+        "dsp": "3 (1%)",
+        "bram": "8 (2%)",
+        "ff": "10006 (9%)",
+        "lut": "14605 (27%)",
+        "integration": [
+          "|   o VITIS_LOOP_194_2                           |     -|                    -|        97|       36|   147|       yes|     5352|  4.282e+04|  7.04|        -|        -|           -|            -|    -|"
+        ]
+      }
+    ]
+  },
+  "snn_resources": {
+    "refine_results": [
+      {
+        "name": "pack_csd",
+        "rc": 0,
+        "period": 6.399,
+        "slack": 0.001,
+        "cycles": 121199,
+        "dsp": 5,
+        "bram": 24,
+        "ff": 11177,
+        "lut": 17221
+      },
+      {
+        "name": "pack_both_csd",
+        "rc": 0,
+        "period": 6.399,
+        "slack": 0.001,
+        "cycles": 121199,
+        "dsp": 5,
+        "bram": 23,
+        "ff": 11203,
+        "lut": 17247
+      },
+      {
+        "name": "narrow_pack",
+        "rc": 0,
+        "period": 6.399,
+        "slack": 0.001,
+        "cycles": 121199,
+        "dsp": 5,
+        "bram": 24,
+        "ff": 10629,
+        "lut": 15884
+      },
+      {
+        "name": "small_leak_pack",
+        "rc": 0,
+        "period": 6.399,
+        "slack": 0.001,
+        "cycles": 121199,
+        "dsp": 5,
+        "bram": 24,
+        "ff": 10681,
+        "lut": 17347
+      },
+      {
+        "name": "small_narrow_pack",
+        "rc": 0,
+        "period": 6.399,
+        "slack": 0.001,
+        "cycles": 121199,
+        "dsp": 5,
+        "bram": 24,
+        "ff": 10136,
+        "lut": 16062
+      }
+    ],
+    "results": [
+      {
+        "name": "leak_fabric",
+        "rc": 0,
+        "period": 9.275,
+        "slack": -2.875,
+        "cycles": 127079,
+        "dsp": 5,
+        "bram": 44,
+        "ff": 11097,
+        "lut": 19399
+      },
+      {
+        "name": "leak_csd",
+        "rc": 0,
+        "period": 6.399,
+        "slack": 0.001,
+        "cycles": 121199,
+        "dsp": 5,
+        "bram": 44,
+        "ff": 11065,
+        "lut": 17109
+      },
+      {
+        "name": "leak_addr",
+        "rc": 0,
+        "period": 6.393,
+        "slack": 0.007,
+        "cycles": 121199,
+        "dsp": 7,
+        "bram": 44,
+        "ff": 11387,
+        "lut": 17283
+      },
+      {
+        "name": "reshape2",
+        "rc": 0,
+        "period": 6.393,
+        "slack": 0.007,
+        "cycles": 121199,
+        "dsp": 7,
+        "bram": 24,
+        "ff": 11499,
+        "lut": 17395
+      },
+      {
+        "name": "reshape12",
+        "rc": 0,
+        "period": 6.393,
+        "slack": 0.007,
+        "cycles": 121199,
+        "dsp": 7,
+        "bram": 23,
+        "ff": 11525,
+        "lut": 17421
+      },
+      {
+        "name": "reshape1",
+        "rc": 0,
+        "period": 6.393,
+        "slack": 0.007,
+        "cycles": 121199,
+        "dsp": 7,
+        "bram": 24,
+        "ff": 11503,
+        "lut": 17399
+      },
+      {
+        "name": "all_fabric",
+        "rc": 0,
+        "period": 9.275,
+        "slack": -2.875,
+        "cycles": 127079,
+        "dsp": 3,
+        "bram": 44,
+        "ff": 11569,
+        "lut": 18363
+      },
+      {
+        "name": "first2",
+        "rc": 0,
+        "period": 6.393,
+        "slack": 0.007,
+        "cycles": 165005,
+        "dsp": 6,
+        "bram": 42,
+        "ff": 11758,
+        "lut": 16532
+      }
+    ]
+  },
+  "network_latency": {
+    "snn_results": [
+      {
+        "name": "pair",
+        "rc": 0,
+        "period": 6.399,
+        "slack": 0.001,
+        "cycles": 112666,
+        "dsp": 5,
+        "bram": 23,
+        "ff": 10887,
+        "lut": 16431
+      },
+      {
+        "name": "pair_f8",
+        "rc": 0,
+        "period": 6.399,
+        "slack": 0.001,
+        "cycles": 85919,
+        "dsp": 5,
+        "bram": 37,
+        "ff": 12235,
+        "lut": 19030
+      },
+      {
+        "name": "flat_f8",
+        "rc": 0,
+        "period": 6.399,
+        "slack": 0.001,
+        "cycles": 72679,
+        "dsp": 5,
+        "bram": 37,
+        "ff": 13174,
+        "lut": 19672
+      },
+      {
+        "name": "flat_o10f4",
+        "rc": 0,
+        "period": 6.399,
+        "slack": 0.001,
+        "cycles": 92089,
+        "dsp": 5,
+        "bram": 26,
+        "ff": 12798,
+        "lut": 18844
+      },
+      {
+        "name": "flat_o8f5",
+        "rc": 0,
+        "period": 6.399,
+        "slack": 0.001,
+        "cycles": 90031,
+        "dsp": 4,
+        "bram": 26,
+        "ff": 12127,
+        "lut": 17535
+      }
+    ],
+    "snn_refine_results": [
+      {
+        "name": "physical_o10f5",
+        "rc": 0,
+        "period": 6.399,
+        "slack": 0.001,
+        "cycles": 73567,
+        "dsp": 4,
+        "bram": 31,
+        "ff": 12422,
+        "lut": 19193
+      },
+      {
+        "name": "physical_o8f5",
+        "rc": 0,
+        "period": 6.399,
+        "slack": 0.001,
+        "cycles": 90031,
+        "dsp": 4,
+        "bram": 26,
+        "ff": 11317,
+        "lut": 17283
+      },
+      {
+        "name": "physical_compact_o10f5",
+        "rc": 0,
+        "period": 6.399,
+        "slack": 0.001,
+        "cycles": 73567,
+        "dsp": 4,
+        "bram": 31,
+        "ff": 12363,
+        "lut": 19156
+      },
+      {
+        "name": "physical_compact_f8",
+        "rc": 0,
+        "period": 6.399,
+        "slack": 0.001,
+        "cycles": 72679,
+        "dsp": 5,
+        "bram": 37,
+        "ff": 12244,
+        "lut": 19365
+      }
+    ],
+    "direct_v3_actual_comparison": [
+      {
+        "name": "actual_baseline",
+        "rc": 0,
+        "period": 6.977,
+        "cycles": 14100,
+        "dsp": 7,
+        "bram": 5,
+        "ff": 7606,
+        "lut": 11397
+      },
+      {
+        "name": "actual_pair8",
+        "rc": 0,
+        "period": 6.977,
+        "cycles": 8563,
+        "dsp": 9,
+        "bram": 5,
+        "ff": 10548,
+        "lut": 17917
+      }
+    ]
+  }
+}

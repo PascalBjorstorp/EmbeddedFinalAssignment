@@ -13,6 +13,7 @@ if {[info exists ::env(INTEGRATION_IP_DIR)]} {
 set build [lindex $argv 0]
 if {[file exists [file join $project VivadoIntegration.xpr]]} {error "Integration project already exists: $project"}
 create_project VivadoIntegration $project -part xc7z020clg400-1
+cd $project
 set_property target_language VHDL [current_project]
 set_property PR_FLOW 1 [current_project]
 set_property XPM_LIBRARIES {XPM_CDC XPM_MEMORY XPM_FIFO} [current_project]
@@ -26,7 +27,6 @@ foreach f {
     DataHandler/imu_sample_cdc.vhd DataHandler/filter_sync.vhd DataHandler/Decimation.vhd
     bramHandling/bram_writer.vhd bramHandling/bram_arbiter.vhd DataHandler/Normalization.vhd
     Inference/window.vhd Inference/inference_scheduler.vhd Inference/network_runner.vhd DFX/dfx_control.vhd
-    NeuralNetwork/snn_class.vhd
 } {
     add_files -norecurse [file join $src $f]
 }

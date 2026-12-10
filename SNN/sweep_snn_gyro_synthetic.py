@@ -378,6 +378,8 @@ def main():
     parser.add_argument("--steps", type=int, default=48)
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--seed", type=int, default=44)
+    parser.add_argument("--noise", type=float, choices=[i/10 for i in range(6)], help="Run one selected gyro-noise level")
+    parser.add_argument("--synthetic", type=float, choices=[1/3,1/2], help="Run one selected synthetic fraction")
     a = parser.parse_args()
     if not 1 <= a.workers <= 12 or min(a.threads,a.epochs,a.steps,a.batch_size)<1:
         parser.error("Workers must be 1..12 and other integer counts positive.")
@@ -399,7 +401,7 @@ def main():
     np.savez(test_path, labels=labels, **test)
     if len(labels)!=500:
         print(f"Warning: expected 500 test recordings, found {len(labels)}.", file=sys.stderr)
-    combos = [(i/10,s) for s in (1/3,1/2) for i in range(6)]
+    combos = [(i/10,s) for s in (1/3,1/2) for i in range(6) if (a.noise is None or i/10==a.noise) and (a.synthetic is None or s==a.synthetic)]
     results, failures = [], []
     # Process jobs in waves so CPU affinity allocations never overlap, even
     # when a user requests fewer than 12 workers or jobs finish at different times.

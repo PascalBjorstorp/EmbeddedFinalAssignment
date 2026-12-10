@@ -1,11 +1,11 @@
-// C-sim testbench shared by the window classifiers direct_cnn and temporal_cnn (built with -DTOP=<core>): replays
+// C-sim testbench for the direct_cnn window classifier (built with -DTOP=<core>): replays
 // 147 lines "ax ay az gx gy gz" (Q12) per window and compares each class with the expected file (one class per line).
 #include <cstdio>
 #include <ap_int.h>
 #include <hls_stream.h>
 
 #ifndef TOP
-#error "build with -DTOP=direct_cnn or -DTOP=temporal_cnn"
+#error "build with -DTOP=direct_cnn"
 #endif
 
 void TOP(hls::stream<ap_uint<96> > &samples, ap_uint<3> &predicted);

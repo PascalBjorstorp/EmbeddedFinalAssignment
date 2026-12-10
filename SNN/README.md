@@ -1,29 +1,30 @@
-# Train the v3-0002 SNN
+# Direct-input SNN
 
-From the repository root, using the existing GPU environment:
+The deployed SNN is `direct_mix_late_pointwise` (14,208 parameters, seed 44,
+epoch 59). Frozen fixed-point weights, provenance and 1,500 independent
+integer-reference regression vectors are tracked under
+`VitisFiles/hls/SNN/`. It returns zero-based classes.
+
+Install the training requirements and reproduce the selected recipe on Linux:
 
 ```bash
-.build/snn-gpu-venv/bin/python SNN/train_snn.py --device cuda
+python -m pip install -r CNN_geo/training-requirements.txt
+python SNN/sweep_snn_gyro_synthetic.py --noise .2 --synthetic 0.3333333333333333 --workers 1 --threads 2 --seed 44
 ```
 
-The trainer reads the shared `.build/trainingData_OAS_v2/dataset.npz` and its export metadata. It downloads the pinned dataset automatically if missing; to prepare it manually, run `python PCFiles/dataset/prepareTrainingMixture.py`. To use
-another compatible export, pass `--dataset PATH`. It uses the recording splits
-in the export and samples training windows across the three preprocessing modes
-with shared O/A/S quotas and class-balanced weights (48 batches per epoch). It holds out validation recordings and evaluates FIR, IIR,
-and compensated unfiltered inputs separately. The network receives the same
-six Q12 IMU channels in every mode.
+This starts from scratch and uses 60 epochs, 48 steps/epoch, batch 32,
+20% gyro augmentation and source fractions 2/15 O, 8/15 A, 1/3 S.
+The frozen checkpoint was selected using validation; exact training weights
+may depend on numerical libraries and CPU scheduling. Export a newly
+trained checkpoint into a separate directory:
 
-Training starts from scratch and defaults to 25 epochs. The trainer prints loss,
-accuracy, and macro F1 for each mode and exports the epoch with the highest mean
-validation macro F1, using worst-mode macro F1 to break ties. Use `--device cpu`
-for a CPU run or `--epochs` to override the training duration. Install the two
-packages in `requirements.txt` if using a new environment.
+```bash
+python SNN/export_hls.py --checkpoint .build/snn-gyro-synthetic-sweep/synthetic33_noise20/best.pt
+```
 
-The output is `.build/snn-training/snn_weights.h` by default, or the path passed
-with `--output`. It contains weights and fixed-point constants for the original
-v3-0002 architecture. The current [Vitis HLS component](../VitisFiles/hls/SNN/README.md)
-uses the direct-input architecture and its own `direct_weights.h` and golden
-vectors.
+Check the export and C-simulation vectors before replacing tracked weights.
+The exact float training checkpoint and history for the selected export
+were not available in the audited checkout; the integer export is complete.
 
 ## Evaluate the independent test recordings
 

@@ -11,7 +11,6 @@ set cores {
     geometry_features {geometry_features test_data/features_in.txt test_data/features_expected.txt tb_geometry_features.cpp {}}
     geometry_cnn      {geometry_cnn test_data/geometry_in.txt test_data/geometry_expected.txt
                        {tb_geometry_cnn.cpp ../geometry_features/geometry_features.cpp} {}}
-    temporal_cnn      {temporal_cnn test_data/temporal_in.txt test_data/temporal_expected.txt ../tb_window_cnn.cpp -DTOP=temporal_cnn}
     direct_cnn        {CNN_direct model/validation_input_q12.txt model/validation_expected_fixed.txt ../tb_window_cnn.cpp {-Imodel -DTOP=direct_cnn}}
     SNN               {SNN {} {} {} {}}
 }

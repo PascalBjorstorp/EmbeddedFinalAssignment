@@ -1,0 +1,13 @@
+{
+  "seed": 8128,
+  "validation_correct": 897,
+  "validation_n": 897,
+  "continuous_windows": 88032,
+  "changed_vs_float": 76,
+  "shortest_correct_run": 32,
+  "longest_wrong_run": 14,
+  "missed": 0,
+  "false_shapes": 0,
+  "geometric_runs": 540,
+  "threshold": 27
+}

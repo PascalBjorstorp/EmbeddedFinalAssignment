@@ -2,23 +2,19 @@
 from pathlib import Path
 import os
 import shutil
-import struct
+import sys
 import vitis
 
 here = Path(__file__).resolve().parent
+sys.path.insert(0,str(here))
+from update_partial_bitstreams import load_implemented, write_header
 out = Path(os.environ.get("INTEGRATION_BUILD_DIR", here.parent/"Vivado/GestureIntegration")).resolve()
 workspace = Path(os.environ.get("INTEGRATION_VITIS_DIR", here.parent/"VitisFiles/GestureIntegration")).resolve()
 xsa = out/"GestureIntegration.xsa"
 domain = "standalone_ps7_cortexa9_0"
 if workspace.exists() or not xsa.is_file():
     raise RuntimeError(f"Existing workspace or missing generated hardware: {workspace}, {out}")
-names = ("geo", "direct", "snn")   # DFX trigger IDs 0, 1, 2
-partials = {}
-for name in names:
-    data = (out/f"{name}.bin").read_bytes()
-    if not data or len(data)%4 or bytes.fromhex("aa995566") not in data[:1024]:
-        raise ValueError(f"{name}.bin is not a big-endian configuration binary")
-    partials[name] = data
+full, xsa, partials = load_implemented(out)
 
 workspace.parent.mkdir(parents=True, exist_ok=True)
 os.chdir(workspace.parent)
@@ -37,17 +33,7 @@ try:
     shutil.copy2(here.parent/"VitisFiles/application/GestureCapture/main.c", src/"helloworld.c")
     shutil.copy2(here.parent/"VitisFiles/application/GestureCapture/capture_reader.h", src/"capture_reader.h")
     shutil.copy2(here.parent/"VitisFiles/application/imu_stream.h", src/"imu_stream.h")
-    # Big-endian configuration words are stored as little-endian uint32_t in DDR.
-    with (src/"dfx_bitstreams.h").open("w") as f:
-        f.write("#ifndef DFX_BITSTREAMS_H\n#define DFX_BITSTREAMS_H\n#include <stdint.h>\n")
-        for name, data in partials.items():
-            f.write(f"static const uint32_t {name}[] __attribute__((aligned(64))) = {{\n")
-            for i in range(0,len(data),32):
-                words = struct.iter_unpack(">I",data[i:i+32])
-                f.write("    "+",".join(f"0x{w:08x}U" for (w,) in words)+",\n")
-            f.write("};\n")
-        f.write("static const struct { const uint32_t *data; uint32_t size; } dfx_bitstreams[] = {\n"
-                + ", ".join("{"+name+",sizeof "+name+"}" for name in names)+"\n};\n#endif\n")
+    write_header(src/"dfx_bitstreams.h",partials)
     # Use the generated application configuration, not debug-level -O0.
     config = src/"UserConfig.cmake"
     text = config.read_text()

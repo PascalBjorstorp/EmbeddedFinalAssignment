@@ -1,0 +1,35 @@
+{
+  "square": {
+    "n": 300,
+    "fit_errors": [
+      0.09128039279158956,
+      0.1423576062475269,
+      0.20538109476701077
+    ],
+    "fit_count": 95,
+    "descriptor_agreement": 0.47,
+    "mean_attempts": 3.19
+  },
+  "triangle": {
+    "n": 300,
+    "fit_errors": [
+      0.0864885232429146,
+      0.1807175520597272,
+      0.2821096664829162
+    ],
+    "fit_count": 100,
+    "descriptor_agreement": 0.67,
+    "mean_attempts": 3.183333333333333
+  },
+  "circle": {
+    "n": 300,
+    "fit_errors": [
+      0.13522143281958698,
+      0.2076038414711605,
+      0.3171723606547707
+    ],
+    "fit_count": 83,
+    "descriptor_agreement": 1.0,
+    "mean_attempts": 1.0233333333333334
+  }
+}

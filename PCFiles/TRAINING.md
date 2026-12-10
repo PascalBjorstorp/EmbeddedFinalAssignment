@@ -12,8 +12,8 @@ python CNN_geo/trainGeometryClassifier.py
 Preparation downloads the exact processed training archive from the
 versioned GitHub release `gesture-training-data-v2`, verifies SHA-256, and
 installs it at `.build/trainingData_OAS_v2/`. The trainers also install it
-automatically on first use. All three network trainers use
-this dataset by default. Previous caches are not silently reused.
+automatically on first use. All three final network trainers use
+this dataset by default, with their own sampling recipes. Previous caches are not silently reused.
 
 | Source | Training recordings |
 |---|---:|
@@ -36,7 +36,7 @@ physics, 20% regular and 10% difficult. Synthetic circles use original physics
 only. Idle and stroke use measured and augmented data. Sampling weights
 are stored per recording in the manifest and honored by the shared sampler.
 
-Selection is based on the **temporal CNN**, not GeoCNN. The eight-way source-ratio sweep (six seeds each) found 98.51% on 500 real
+The dataset mixture was selected using a historical compact-CNN experiment, not the deployed GeoCNN. That experimental network is no longer a supported component. The eight-way source-ratio sweep (six seeds each) found 98.51% on 500 real
 recordings × 3 filters at 16/64/16, versus 98.43% at 32/48/16 and 97.32%
 without synthetic data. This is not a blind test or evidence
 that every network will attain this accuracy. The released archive freezes
@@ -93,24 +93,13 @@ not beat the exported model on the continuous calibration recordings, so it was 
 
 ## Spiking neural network
 
-Train the fixed v3-0002 architecture on the three preprocessing modes in the
-shared v2 export:
+The deployed SNN is direct_mix_late_pointwise, seed 44, epoch 59. Its quantized export and golden scores are tracked; the following training entry point is a starting point for retraining, not a guarantee of reproducing the frozen checkpoint:
 
 ```bash
-.build/snn-gpu-venv/bin/python SNN/train_snn.py --device cuda
+python SNN/sweep_snn_gyro_synthetic.py --noise .2 --synthetic 0.3333333333333333 --workers 1 --threads 2 --seed 44
 ```
 
 See the [SNN README](../SNN/README.md) for the HLS header output and options.
-
-## Temporal CNN
-
-The temporal CNN (`CNN_temporal/`, see the README) uses the same O/A/S view as the direct CNN, all three filter
-modes, early stopping on the FIR validation recordings and physical augmentation:
-
-```bash
-python CNN_temporal/temporal_cnn.py
-python CNN_temporal/temporal_cnn_model.py
-```
 
 ## Direct CNN
 
@@ -153,9 +142,7 @@ The strided HLS core uses three convolutions (8→12, 12→12, 12→12; kernel/s
 7/4, 5/2, 5/2), four rounded average bins plus a global maximum, and a
 60→5 classifier. The top-level streaming interface is unchanged.
 
-The checked-in model package remains the legacy two-layer model until the
-12-channel export passes validation. A successful export replaces the tracked
-constants and vectors directly; inspect the resulting diff before committing.
+The checked-in model package is the selected V3 export. Retraining and exporting replaces the tracked constants and vectors; inspect the resulting diff before committing.
 
 The core lives in `VitisFiles/hls/CNN_direct/` and uses `VitisFiles/hls/tb_window_cnn.cpp`.
 Run the repository's Vitis HLS Tcl flow from the root; it builds the bundled model package:

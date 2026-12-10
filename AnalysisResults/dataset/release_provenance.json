@@ -1,0 +1,87 @@
+{
+  "normalization": "hardware",
+  "window_samples": 147,
+  "decimation": 16,
+  "calibration_path": "AnalysisResults/calibrated_20261207_142139/calibration_operational.json",
+  "calibration_sha256": "190fed265339354af95c35d436b9589e5ac91501e6c746cca334ce02f8c9c6e6",
+  "fir_delay_samples": 130,
+  "iir_delay_s_approx": 0.2,
+  "fir_coefficients_sha256": "ee20f508cf0fedb8eda7d5068b0c8072e578f849e57593eaf1cfc5f19297768a",
+  "iir_coefficients_sha256": "9b82ba31bd26108c3c3abd021f114d747867459a719cb91cd8a189920dccd4a7",
+  "split_policy": "fixed original holdout; all A/S train-only",
+  "source_dataset_sha256": "e3008002a04ed1a8d5866f1290b8f18af725b193e650d63155c96977f0022290",
+  "source_manifest_sha256": "44a8bfb3b85aa8a0c9747182f7cf87848c7a085890f18f46296f449d62d723fc",
+  "training_mixture": {
+    "counts": {
+      "O": 475,
+      "A": 4000,
+      "S": 2100
+    },
+    "fractions": {
+      "O": 0.16666666666666666,
+      "A": 0.6666666666666666,
+      "S": 0.16666666666666666
+    },
+    "steps_per_epoch": 48,
+    "clean_original": true,
+    "original_nn_rate_hz": 48.71215871960378,
+    "sampling": "source quota with replacement; class-balanced weighted draws",
+    "sampling_weight_column": "sampling_weight",
+    "synthetic_class_pool_fractions": {
+      "square": {
+        "physics": 0.7,
+        "regular": 0.2,
+        "difficult": 0.1
+      },
+      "triangle": {
+        "physics": 0.7,
+        "regular": 0.2,
+        "difficult": 0.1
+      },
+      "circle": {
+        "physics": 1.0
+      }
+    },
+    "validation": "unchanged original-only holdout",
+    "reference_temporal_experiment": {
+      "accuracy": 0.9851111111111112,
+      "previous_accuracy": 0.9843333333333333,
+      "validation_accuracy": 0.9968413229282794,
+      "seed_count": 6,
+      "parameters": 3685,
+      "cnn_macs": 62384,
+      "batch_size": 96,
+      "batch_counts": {
+        "O": 16,
+        "A": 64,
+        "S": 16
+      },
+      "development_predictions": 9000,
+      "note": "Highest measured ratio in eight-way sweep; not an independent test."
+    }
+  },
+  "augmentation_v2": {
+    "seed": 20261209,
+    "parents": 475,
+    "per_class": 800,
+    "domain": "full-rate compensated Q6 IMU stream, before FIR/IIR and decimation",
+    "speed": [
+      0.88,
+      1.2
+    ],
+    "size": [
+      0.78,
+      1.25
+    ],
+    "shift_s": [
+      -0.055,
+      0.055
+    ],
+    "rotation": "75% uniform SO(3), 25% near identity",
+    "retained_motion_energy_min": 0.95,
+    "limitations": "not raw ADC synthesis; no re-estimation of compensation after rotation; interpolated original boundary values only outside support; no new synthetic S examples",
+    "source_hash_A_definition": "SHA256 of new lineage CSV"
+  },
+  "dataset_version": "gesture-training-data-v2",
+  "dataset_sha256": "170d7ee9d75ab7ca7557bbd36fa8f67f2489693268fe00580cfca3d87411445c"
+}
