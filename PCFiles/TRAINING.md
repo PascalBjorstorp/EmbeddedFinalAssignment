@@ -121,11 +121,16 @@ python CNN_direct/cnn_mlp.py
 python CNN_direct/direct_cnn_hls_export.py
 ```
 
+The default Direct CNN is the 12-channel strided model (2,525 trainable
+parameters), retaining the six normalized axes and the two squared-magnitude
+features. Its checkpoint and scaler are saved under
+`CNN_direct/results/strided_12_experiment/`.
 Training uses all three filters for 6,575 training recordings and draws
 48 weighted batches per epoch. Each batch uses the shared source fractions.
 Training applies time warping and gain changes in sensor units. FIR validation
 uses the fixed holdout of 299 original recordings. The training script writes
-its checkpoint, scaler and draw counts to `CNN_direct/results/`.
+its checkpoint, scaler and draw counts to the architecture-specific results
+folder.
 
 The main direct CNN appends squared acceleration and gyroscope magnitudes to
 the six per-axis inputs. For each sensor group it computes `x*x + y*y + z*z`
@@ -133,18 +138,27 @@ after applying the saved per-axis mean/std normalization; no square root is
 used. FPGA inference must use the same normalization order and sum-of-squares
 scaling, with enough accumulator width to avoid overflow. The checkpoint and
 `preprocessing.npz` identify this input transform.
-The exporter folds BatchNorm, checks its floating-point reference against
-PyTorch, then validates the deployed 24:9 activations and 12:3 weights.
-It requires matching predictions and zero saturation or accumulator overflow
-on FIR validation. Constants, vectors and numeric results go to
-`.build/direct_cnn_hls/`.
+The exporter folds all three BatchNorm layers, checks its floating-point
+reference against PyTorch, then validates 24:9 activations and starts with
+12:3 weights. If weight quantization changes a validation prediction, it tries
+14:3, 16:3 and 18:3 weights in order, selecting the narrowest format that
+matches every PyTorch prediction without saturation or accumulator overflow.
+Constants, vectors and numeric results go to `.build/direct_cnn_hls/`.
 The exporter also derives per-layer HLS MAC accumulator widths from a
 worst-case bound over the full signed activation range and quantized weights.
-The current HLS constants and FIR C-simulation vectors are bundled in
-`VitisFiles/hls/CNN_direct/model/`; regenerating them requires the checkpoint,
-preprocessing parameters and validation dataset.
-After retraining, copy `direct_cnn_constants.h`, `validation_input_q12.txt` and
-`validation_expected_fixed.txt` from `.build/direct_cnn_hls/` into the bundled model directory.
+The strided HLS core uses three convolutions (8→12, 12→12, 12→12; kernel/stride
+7/4, 5/2, 5/2), four rounded average bins plus a global maximum, and a
+60→5 classifier. The top-level streaming interface is unchanged.
+
+The checked-in model package is still the legacy two-layer model until the
+12-channel checkpoint is exported and installed. After confirming the export,
+replace its constants and C-simulation vectors with:
+
+```bash
+cp .build/direct_cnn_hls/direct_cnn_constants.h VitisFiles/hls/CNN_direct/model/
+cp .build/direct_cnn_hls/validation_input_q12.txt VitisFiles/hls/CNN_direct/model/
+cp .build/direct_cnn_hls/validation_expected_fixed.txt VitisFiles/hls/CNN_direct/model/
+```
 
 The core lives in `VitisFiles/hls/CNN_direct/` and uses `VitisFiles/hls/tb_window_cnn.cpp`.
 Run the repository's Vitis HLS Tcl flow from the root; it builds the bundled model package:

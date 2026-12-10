@@ -356,36 +356,41 @@ two in `geometry_features`. The next window arrives after about 2.5 million cloc
 
 ## Direct CNN on the FPGA (HLS)
 
-`CNN_direct/` exports its selected 24:9 activation, 12:3 weight fixed-point
-model and FIR validation vectors under `.build/direct_cnn_hls/`. The current
-original-only holdout has 299 recordings; all are used for validation, with
-no test subset. The checked-in HLS package holds all 299 FIR validation windows
-of the current model (test accuracy 93.6 % raw, 96.6 % FIR, 96.8 % IIR). The exporter derives a conservative
-MAC accumulator width for each layer from its quantized weights and bias,
-using the full signed activation range. The standalone HLS core consumes one
-147-sample signed-Q12 window (AX, AY, AZ, GX, GY, GZ) and returns a class ID.
-It uses the exported normalization constants and squared-magnitude
-operation; it is separate from the geometric CNN's Q6 trajectory pipeline.
+`CNN_direct/` trains the 12-channel, temporal-style Direct CNN by default. It
+retains the six normalized IMU axes and squared acceleration/gyroscope
+magnitudes, and uses three strided convolutions followed by four average bins
+and global max pooling. The model has 2,525 trainable parameters. Its exporter
+folds BatchNorm, checks the floating-point reference against PyTorch, then
+validates the 24:9 activation fixed-point implementation on the 299 FIR
+validation windows. It starts with 12:3 weights and, if quantization changes a
+prediction, tries 14:3, 16:3 and 18:3 weights, choosing the narrowest format
+that matches all PyTorch predictions without saturation or accumulator
+overflow. It derives conservative MAC accumulator widths from the quantized
+weights and bias over the full signed activation range.
+The standalone HLS interface remains one 147-sample signed-Q12 window
+(AX, AY, AZ, GX, GY, GZ) in and a class ID out; it remains separate from the
+geometric CNN's Q6 trajectory pipeline.
 
-The checked-in model package is in `VitisFiles/hls/CNN_direct/model/`, so a
-clean checkout can run the HLS flow without the training dataset or checkpoint.
-To retrain using the full validation holdout and regenerate the export:
+The currently checked-in HLS constants and vectors are for the former
+two-layer model, so a clean checkout still builds that legacy implementation.
+To export the selected 12-channel checkpoint and replace the bundled HLS
+package:
 
 ```bash
 python CNN_direct/cnn_mlp.py
 python CNN_direct/direct_cnn_hls_export.py
+cp .build/direct_cnn_hls/direct_cnn_constants.h VitisFiles/hls/CNN_direct/model/
+cp .build/direct_cnn_hls/validation_input_q12.txt VitisFiles/hls/CNN_direct/model/
+cp .build/direct_cnn_hls/validation_expected_fixed.txt VitisFiles/hls/CNN_direct/model/
 IMU_BUILD_DIR="$PWD/.build" IMU_HLS_CORE=direct_cnn \
     vitis-run --mode hls --tcl scripts/setup_hls.tcl
 ```
 
-The Tcl flow always builds the checked-in model package. The exporter writes its results under `.build/`; after
-confirming the export, refresh `VitisFiles/hls/CNN_direct/model/` with `direct_cnn_constants.h`,
-`validation_input_q12.txt`, and `validation_expected_fixed.txt` from that
-directory.
-
-The Tcl flow runs C simulation against the exported predictions, then
-synthesizes and exports the IP. The gesture project loads it as the Direct
-CNN reconfigurable module and feeds it normalized Q12 windows.
+The exporter defaults to `CNN_direct/results/strided_12_experiment/`. Its
+fixed-point validation must pass before it writes the export. The Tcl flow
+then C-simulates against those fixed-point predictions, synthesizes the core,
+and exports the IP. The gesture project loads it as the Direct CNN
+reconfigurable module.
 
 ## Temporal CNN on the FPGA (HLS)
 

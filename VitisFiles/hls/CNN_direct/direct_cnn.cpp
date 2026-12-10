@@ -1,12 +1,228 @@
 // Direct CNN: 147 normalized IMU samples (Q12) in, class (idle, square, triangle, circle, stroke) out.
-//   samples -> standardise 6 axes + squared accel/gyro magnitude -> conv 8->32 (k15, pad 2) + ReLU + maxpool 2
-//   -> conv 32->16 (k7, pad 2) + ReLU + maxpool 2 -> adaptive avg-pool 33->8 -> dense 128->5 -> argmax
-// Each clock 4 output channels x the 2 positions of a max-pool pair = 8 products. Activations are stored
-// [position][channel] and the conv weights in read order, so every address is a running counter. The constants and the
-// C-sim vectors come from CNN_direct/direct_cnn_hls_export.py (bit-exact fixed-point reference).
+// The generated constants header selects the 12-channel strided model; an older checked-in header keeps the legacy
+// two-layer core buildable until its matching strided constants and vectors have been exported.
 #include <ap_int.h>
 #include <hls_stream.h>
 #include "direct_cnn_constants.h"
+
+#if defined(DIRECT_STRIDED_MODEL)
+
+#define SEQUENTIAL _Pragma("HLS PIPELINE off")
+#define PRODUCT_PER_CLOCK _Pragma("HLS PIPELINE II=1")
+
+static ap_int<43> multiply(ap_int<25> a, ap_int<18> b) {
+#pragma HLS INLINE off
+#pragma HLS PIPELINE II=1
+    ap_int<43> product = a * b;
+#pragma HLS BIND_OP variable=product op=mul impl=dsp latency=3
+    return product;
+}
+
+typedef ap_int<DIRECT_ACTIVATION_BITS> activation_t;
+static const int SAMPLES = 147, AXES = 6, INPUTS = 8, CHANNELS = 12, CLASSES = 5;
+static const int LENGTH1 = 37, LENGTH2 = 19, LENGTH3 = 10, BINS = 4;
+static const int DENSE_INPUTS = CHANNELS * (BINS + 1), LANES = 4;
+static const ap_int<DIRECT_ACTIVATION_BITS + 1> ACTIVATION_MAX =
+    (ap_int<DIRECT_ACTIVATION_BITS + 1>(1) << (DIRECT_ACTIVATION_BITS - 1)) - 1;
+
+template <int SHIFT, int W>
+static activation_t round_clip(ap_int<W> value) {
+#pragma HLS INLINE
+    const ap_int<W + 1> rounded =
+        (ap_int<W + 1>(value) + (ap_int<W + 1>(1) << (SHIFT - 1)) - (value < 0)) >> SHIFT;
+    return rounded > ACTIVATION_MAX ? activation_t(ACTIVATION_MAX)
+         : rounded < -ACTIVATION_MAX - 1 ? activation_t(-ACTIVATION_MAX - 1)
+                                         : activation_t(rounded);
+}
+
+template <int W>
+static activation_t relu_requantize(ap_int<W> value) {
+#pragma HLS INLINE
+    const ap_int<W + 1> rounded =
+        (ap_int<W + 1>(value) + (1 << (DIRECT_WEIGHT_FRACTION_BITS - 1)))
+        >> DIRECT_WEIGHT_FRACTION_BITS;
+    return value <= 0 ? activation_t(0)
+         : rounded > ACTIVATION_MAX ? activation_t(ACTIVATION_MAX)
+                                    : activation_t(rounded);
+}
+
+static void products(ap_int<25> x, const ap_int<18> w[LANES], ap_int<43> p[LANES]) {
+#pragma HLS INLINE off
+#pragma HLS PIPELINE II=1
+    for (int lane = 0; lane < LANES; lane++) {
+        ap_int<43> product = x * w[lane];
+#pragma HLS BIND_OP variable=product op=mul impl=dsp latency=3
+        p[lane] = product;
+    }
+}
+
+static void network_input(hls::stream<ap_uint<96> > &samples, activation_t x[SAMPLES * INPUTS]) {
+#pragma HLS INLINE
+    const int SHIFT = DIRECT_NORMALIZATION_FRACTION_BITS - DIRECT_ACTIVATION_FRACTION_BITS;
+    ap_uint<96> word = 0;
+    ap_int<2 * DIRECT_ACTIVATION_BITS + 2> accel = 0, gyro = 0;
+    int channel = 0;
+    for (int i = 0; i < SAMPLES * INPUTS; i++) {
+        PRODUCT_PER_CLOCK
+        if (channel == 0) word = samples.read();
+        activation_t value;
+        if (channel < AXES) {
+            const ap_int<16> q12 =
+                word >> (channel < 3 ? 48 + 16 * channel : 16 * (channel - 3));
+            value = round_clip<SHIFT>(
+                ap_int<44>(multiply(q12, DIRECT_INPUT_SCALE_Q[channel])
+                           + DIRECT_INPUT_OFFSET_Q[channel]));
+            const ap_int<2 * DIRECT_ACTIVATION_BITS> square = value * value;
+            if (channel == 0) accel = square;
+            else if (channel < 3) accel += square;
+            else if (channel == 3) gyro = square;
+            else gyro += square;
+        } else {
+            value = round_clip<DIRECT_ACTIVATION_FRACTION_BITS>(channel == AXES ? accel : gyro);
+        }
+        x[i] = value;
+        channel = channel == INPUTS - 1 ? 0 : channel + 1;
+    }
+}
+
+template <int IN, int IN_LENGTH, int OUT, int OUT_LENGTH, int K, int STRIDE,
+          int ACCUMULATOR_BITS, typename Weight, typename Bias>
+static void convolution(const Weight weight[OUT * K * IN], const Bias bias[OUT],
+                        const activation_t input[IN_LENGTH * IN],
+                        activation_t output[OUT_LENGTH * OUT]) {
+#pragma HLS INLINE
+    typedef ap_int<ACCUMULATOR_BITS> accumulator_t;
+    const int TAPS = K * IN;
+    accumulator_t sum[LANES];
+#pragma HLS ARRAY_PARTITION variable=sum complete
+    int j = 0, position = 0, group = 0;
+    int start = -(K / 2) * IN;
+    int weights = 0, out = 0;
+    for (int i = 0; i < OUT / LANES * OUT_LENGTH * TAPS; i++) {
+        PRODUCT_PER_CLOCK
+        const int address = start + j;
+        const activation_t x =
+            address >= 0 && address < IN_LENGTH * IN ? input[address] : activation_t(0);
+        ap_int<18> w[LANES];
+        ap_int<43> p[LANES];
+        for (int lane = 0; lane < LANES; lane++)
+            w[lane] = weight[(weights + j) * LANES + lane];
+        products(x, w, p);
+        for (int lane = 0; lane < LANES; lane++) {
+            const accumulator_t value =
+                (j == 0 ? accumulator_t(bias[group * LANES + lane]) : sum[lane]) + p[lane];
+            sum[lane] = value;
+            if (j == TAPS - 1) output[out + lane] = relu_requantize(value);
+        }
+        if (++j == TAPS) {
+            j = 0;
+            start += STRIDE * IN;
+            out += OUT;
+            if (++position == OUT_LENGTH) {
+                position = 0;
+                start = -(K / 2) * IN;
+                weights += TAPS;
+                out = ++group * LANES;
+            }
+        }
+    }
+}
+
+template <int N>
+static ap_uint<N> divide_by_3(ap_uint<N> value) {
+#pragma HLS INLINE off
+    const int BITS = N + (N & 1);
+    static const ap_uint<2> quotient_digit[12] = {0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3};
+    static const ap_uint<2> remainder_digit[12] = {0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2};
+    ap_uint<BITS> bits = value;
+    ap_uint<2> remainder = 0;
+    for (int step = 0; step < BITS / 2; step++) {
+        PRODUCT_PER_CLOCK
+        const unsigned digit =
+            (unsigned(remainder) << 2) | unsigned(bits.range(BITS - 1, BITS - 2));
+        remainder = remainder_digit[digit];
+        bits = (bits << 2) | quotient_digit[digit];
+    }
+    return bits;
+}
+
+static ap_uint<3> classify(const activation_t features[LENGTH3 * CHANNELS]) {
+#pragma HLS INLINE
+    const int SUM_BITS = DIRECT_ACTIVATION_BITS + 2;
+    activation_t dense_input[DENSE_INPUTS];
+    for (int channel = 0; channel < CHANNELS; channel++) {
+        SEQUENTIAL
+        activation_t maximum = 0;
+        ap_uint<SUM_BITS> sums[BINS] = {0, 0, 0, 0};
+#pragma HLS ARRAY_PARTITION variable=sums complete
+        for (int position = 0; position < LENGTH3; position++) {
+            PRODUCT_PER_CLOCK
+            const activation_t value = features[position * CHANNELS + channel];
+            if (value > maximum) maximum = value;
+            for (int bin = 0; bin < BINS; bin++) {
+                const int start = (5 * bin) >> 1;
+                if (position >= start && position < start + 3) sums[bin] += value;
+            }
+        }
+        for (int bin = 0; bin < BINS; bin++) {
+            dense_input[channel * (BINS + 1) + bin] =
+                activation_t(divide_by_3<SUM_BITS>(sums[bin] + 1));
+        }
+        dense_input[channel * (BINS + 1) + BINS] = maximum;
+    }
+
+    ap_uint<3> best = 0;
+    ap_int<DIRECT_DENSE_ACCUMULATOR_BITS> maximum = 0;
+    for (int output = 0; output < CLASSES; output++) {
+        SEQUENTIAL
+        ap_int<DIRECT_DENSE_ACCUMULATOR_BITS> logit = DIRECT_DENSE_BIAS[output];
+        for (int feature = 0; feature < DENSE_INPUTS; feature++) {
+            PRODUCT_PER_CLOCK
+            logit += multiply(dense_input[feature], DIRECT_DENSE_WEIGHT[output][feature]);
+        }
+        if (output == 0 || logit > maximum) {
+            maximum = logit;
+            best = output;
+        }
+    }
+    return best;
+}
+
+void direct_cnn(hls::stream<ap_uint<96> > &samples, ap_uint<3> &predicted) {
+#pragma HLS INTERFACE mode=ap_ctrl_none port=return
+#pragma HLS INTERFACE mode=axis port=samples
+#pragma HLS INTERFACE mode=ap_vld port=predicted
+#pragma HLS ALLOCATION function instances=products limit=1
+#pragma HLS ALLOCATION function instances=multiply limit=1
+#pragma HLS ARRAY_PARTITION variable=DIRECT_CONV1_WEIGHT cyclic factor=4
+#pragma HLS ARRAY_PARTITION variable=DIRECT_CONV2_WEIGHT cyclic factor=4
+#pragma HLS ARRAY_PARTITION variable=DIRECT_CONV3_WEIGHT cyclic factor=4
+#pragma HLS BIND_STORAGE variable=DIRECT_CONV1_WEIGHT type=rom_1p impl=lutram
+#pragma HLS BIND_STORAGE variable=DIRECT_CONV2_WEIGHT type=rom_1p impl=lutram
+#pragma HLS BIND_STORAGE variable=DIRECT_CONV3_WEIGHT type=rom_1p impl=lutram
+    activation_t x[SAMPLES * INPUTS];
+    activation_t h1[LENGTH1 * CHANNELS], h2[LENGTH2 * CHANNELS], h3[LENGTH3 * CHANNELS];
+#pragma HLS ARRAY_PARTITION variable=h1 cyclic factor=4
+#pragma HLS ARRAY_PARTITION variable=h2 cyclic factor=4
+#pragma HLS ARRAY_PARTITION variable=h3 cyclic factor=4
+#pragma HLS BIND_STORAGE variable=h1 type=ram_2p impl=lutram
+#pragma HLS BIND_STORAGE variable=h2 type=ram_2p impl=lutram
+#pragma HLS BIND_STORAGE variable=h3 type=ram_2p impl=lutram
+
+    network_input(samples, x);
+    convolution<INPUTS, SAMPLES, CHANNELS, LENGTH1, 7, 4,
+                DIRECT_CONV1_ACCUMULATOR_BITS>(
+        DIRECT_CONV1_WEIGHT, DIRECT_CONV1_BIAS, x, h1);
+    convolution<CHANNELS, LENGTH1, CHANNELS, LENGTH2, 5, 2,
+                DIRECT_CONV2_ACCUMULATOR_BITS>(
+        DIRECT_CONV2_WEIGHT, DIRECT_CONV2_BIAS, h1, h2);
+    convolution<CHANNELS, LENGTH2, CHANNELS, LENGTH3, 5, 2,
+                DIRECT_CONV3_ACCUMULATOR_BITS>(
+        DIRECT_CONV3_WEIGHT, DIRECT_CONV3_BIAS, h2, h3);
+    predicted = classify(h3);
+}
+
+#else
 
 #define SEQUENTIAL _Pragma("HLS PIPELINE off")              // iterations one after the other
 #define PRODUCT_PER_CLOCK _Pragma("HLS PIPELINE II=1")      // multiply-accumulate loops: one product per clock
@@ -198,3 +414,5 @@ void direct_cnn(hls::stream<ap_uint<96> > &samples, ap_uint<3> &predicted) {
     convolution<CHANNELS1, POOL1, CHANNELS2, 7, POOL2, DIRECT_CONV2_ACCUMULATOR_BITS>(DIRECT_CONV2_WEIGHT, DIRECT_CONV2_BIAS, pool1, pool2);
     predicted = classify(pool2);
 }
+
+#endif

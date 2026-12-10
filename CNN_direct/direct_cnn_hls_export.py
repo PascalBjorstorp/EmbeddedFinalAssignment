@@ -22,8 +22,9 @@ from Data_extraction import CLASSES, DATA_PATH, load_data
 
 ROOT = Path(__file__).resolve().parents[1]
 RESULTS = base.RESULTS
-DEFAULT_CHECKPOINT = RESULTS / "imu_cnn.pt"
-DEFAULT_PREPROCESSING = RESULTS / "preprocessing.npz"
+STRIDED_RESULTS = RESULTS / "strided_12_experiment"
+DEFAULT_CHECKPOINT = STRIDED_RESULTS / "imu_cnn.pt"
+DEFAULT_PREPROCESSING = STRIDED_RESULTS / "preprocessing.npz"
 DEFAULT_OUTPUT = ROOT / ".build" / "direct_cnn_hls"
 Q12_SCALE = 4096
 NORM_FRACTION_BITS = 24
@@ -49,6 +50,10 @@ class FixedFormat:
 
 ACTIVATION = FixedFormat(24, 9)
 WEIGHT = FixedFormat(12, 3)
+WEIGHT_CANDIDATES = (WEIGHT, FixedFormat(14, 3), FixedFormat(16, 3), FixedFormat(18, 3))
+STRIDED_CHANNELS = 12
+CONVOLUTION_STRIDES = (4, 2, 2)
+POOL_BINS = 4
 
 
 def round_shift(values, shift):
@@ -78,8 +83,13 @@ def load_validation(checkpoint_path, preprocessing_path, dataset_path):
     checkpoint = torch.load(checkpoint_path, map_location="cpu", weights_only=True)
     if checkpoint.get("magnitude_features") != MAGNITUDE_FEATURES:
         raise ValueError("Checkpoint is not marked as using squared magnitudes. Retrain with the current cnn_mlp.py first.")
-    if checkpoint.get("num_channels") != 6 or tuple(checkpoint.get("class_names", ())) != CLASS_NAMES:
-        raise ValueError("Checkpoint channel count or class ordering is incompatible with the HLS exporter.")
+    if (checkpoint.get("architecture") != "strided"
+            or checkpoint.get("hidden_channels") != STRIDED_CHANNELS
+            or checkpoint.get("model_input_channels") != 8
+            or checkpoint.get("num_channels") != 6
+            or checkpoint.get("pool_bins") != POOL_BINS
+            or tuple(checkpoint.get("class_names", ())) != CLASS_NAMES):
+        raise ValueError("Expected the 12-channel strided checkpoint with the current input and class ordering.")
 
     with np.load(preprocessing_path, allow_pickle=False) as data:
         if str(data["magnitude_features"].item()) != MAGNITUDE_FEATURES:
@@ -109,7 +119,7 @@ def load_validation(checkpoint_path, preprocessing_path, dataset_path):
         raise ValueError("Dataset Q12 input is outside signed int16 range.")
     raw_q12 = raw_q12.astype(np.int16)
 
-    model = base.IMUCNN()
+    model = base.StridedIMUCNN(channels=STRIDED_CHANNELS)
     model.load_state_dict(checkpoint["model_state_dict"], strict=True)
     model.eval()
     standardized = ((raw_q12.astype(np.float32) / Q12_SCALE) - mean) / std
@@ -135,25 +145,24 @@ def fold_conv_batch_norm(conv, batch_norm):
 
 def extract_folded_parameters(model):
     expected = (
-        (model.features[0], model.features[1], 8, 32, 15, 2),
-        (model.features[4], model.features[5], 32, 16, 7, 2),
+        (model.features[0], model.features[1], 8, STRIDED_CHANNELS, 7, 3, 4),
+        (model.features[3], model.features[4], STRIDED_CHANNELS, STRIDED_CHANNELS, 5, 2, 2),
+        (model.features[6], model.features[7], STRIDED_CHANNELS, STRIDED_CHANNELS, 5, 2, 2),
     )
     folded = []
-    for conv, batch_norm, in_channels, out_channels, kernel, padding in expected:
+    for conv, batch_norm, in_channels, out_channels, kernel, padding, stride in expected:
         if (conv.in_channels != in_channels or conv.out_channels != out_channels
                 or conv.kernel_size != (kernel,) or conv.padding != (padding,)
-                or conv.stride != (1,) or batch_norm.num_features != out_channels):
+                or conv.stride != (stride,) or batch_norm.num_features != out_channels):
             raise ValueError("CNN convolution/BatchNorm architecture differs from the HLS exporter contract.")
         folded.append(fold_conv_batch_norm(conv, batch_norm))
-    if (model.features[3].kernel_size != 2 or model.features[3].stride != 2
-            or model.features[7].kernel_size != 2 or model.features[7].stride != 2
-            or model.features[8].output_size != 8
-            or model.classifier.in_features != 128
+    if (model.average_pool.output_size != POOL_BINS
+            or model.classifier.in_features != STRIDED_CHANNELS * (POOL_BINS + 1)
             or model.classifier.out_features != len(CLASS_NAMES)):
         raise ValueError("CNN pooling or classifier architecture differs from the HLS exporter contract.")
     dense_weight = model.classifier.weight.detach().cpu().numpy().astype(np.float32)
     dense_bias = model.classifier.bias.detach().cpu().numpy().astype(np.float32)
-    return (*folded[0], *folded[1], dense_weight, dense_bias)
+    return (*folded, dense_weight, dense_bias)
 
 
 def append_squared_magnitude_numpy(inputs):
@@ -165,17 +174,12 @@ def append_squared_magnitude_numpy(inputs):
     return np.concatenate(parts, axis=1).astype(np.float32)
 
 
-def conv_float(inputs, weight, bias, padding):
+def conv_float(inputs, weight, bias, padding, stride):
     padded = np.pad(inputs, ((0, 0), (0, 0), (padding, padding)))
     windows = np.lib.stride_tricks.sliding_window_view(padded, weight.shape[2], axis=2)
+    windows = windows[:, :, ::stride, :]
     return (np.einsum("nclk,ock->nol", windows, weight, optimize=True)
             + bias[None, :, None]).astype(np.float32)
-
-
-def max_pool2(inputs):
-    output_length = inputs.shape[2] // 2
-    return inputs[:, :, :2 * output_length].reshape(
-        inputs.shape[0], inputs.shape[1], output_length, 2).max(axis=3)
 
 
 def adaptive_average_pool(inputs, output_size):
@@ -189,13 +193,15 @@ def adaptive_average_pool(inputs, output_size):
 
 
 def float_reference(inputs, parameters):
-    conv1_weight, conv1_bias, conv2_weight, conv2_bias, dense_weight, dense_bias = parameters
     values = append_squared_magnitude_numpy(inputs.transpose(0, 2, 1))
-    values = np.maximum(conv_float(values, conv1_weight, conv1_bias, 2), 0)
-    values = max_pool2(values)
-    values = np.maximum(conv_float(values, conv2_weight, conv2_bias, 2), 0)
-    values = max_pool2(values)
-    values = adaptive_average_pool(values, 8).reshape(len(values), -1)
+    convolutions = parameters[:-2]
+    for (weight, bias), padding, stride in zip(
+            convolutions, (3, 2, 2), CONVOLUTION_STRIDES):
+        values = np.maximum(conv_float(values, weight, bias, padding, stride), 0)
+    pooled_average = adaptive_average_pool(values, POOL_BINS)
+    pooled_maximum = values.max(axis=2, keepdims=True)
+    values = np.concatenate((pooled_average, pooled_maximum), axis=2).reshape(len(values), -1)
+    dense_weight, dense_bias = parameters[-2:]
     return (values @ dense_weight.T + dense_bias).astype(np.float32)
 
 
@@ -273,9 +279,10 @@ def requantize_activation(accumulator, weight_format, activation_format):
     return np.minimum(values, high).astype(np.int64), saturations
 
 
-def conv_fixed(inputs, weight, bias, padding):
+def conv_fixed(inputs, weight, bias, padding, stride):
     padded = np.pad(inputs, ((0, 0), (0, 0), (padding, padding)))
     windows = np.lib.stride_tricks.sliding_window_view(padded, weight.shape[2], axis=2)
+    windows = windows[:, :, ::stride, :]
     accumulator = np.einsum(
         "nclk,ock->nol", windows, weight, dtype=np.int64, optimize=True)
     accumulator += bias[None, :, None]
@@ -297,41 +304,37 @@ def adaptive_average_pool_fixed(inputs, output_size):
     return np.stack(outputs, axis=2).astype(np.int64)
 
 
+def pool_fixed(inputs, output_size):
+    averages = adaptive_average_pool_fixed(inputs, output_size)
+    maxima = inputs.max(axis=2, keepdims=True)
+    return np.concatenate((averages, maxima), axis=2)
+
+
 def run_fixed_candidate(raw_q12, mean, std, parameters, activation_format, weight_format, norm_fraction_bits):
     activation_fraction_bits = activation_format.fraction_bits
-    conv1_weight, conv1_bias, conv2_weight, conv2_bias, dense_weight, dense_bias = parameters
     q_input, scale_q, offset_q, saturations = standardise_fixed(
         raw_q12, mean, std, activation_format, norm_fraction_bits)
-    layers = []
-    for weight, bias in (
-        (conv1_weight, conv1_bias),
-        (conv2_weight, conv2_bias),
-        (dense_weight, dense_bias),
-    ):
-        layers.append(quantize_layer(weight, bias, activation_format, weight_format))
-    (q_conv1_weight, q_conv1_bias, conv1_weight_sat, conv1_bias_sat), \
-        (q_conv2_weight, q_conv2_bias, conv2_weight_sat, conv2_bias_sat), \
-        (q_dense_weight, q_dense_bias, dense_weight_sat, dense_bias_sat) = layers
-    layer_accumulator_bits = {
-        "conv1": required_accumulator_bits(q_conv1_weight, q_conv1_bias, activation_format.bits),
-        "conv2": required_accumulator_bits(q_conv2_weight, q_conv2_bias, activation_format.bits),
-        "dense": required_accumulator_bits(q_dense_weight, q_dense_bias, activation_format.bits),
-    }
-
-    counts = {
-        **saturations,
-        "conv1_weight_saturations": conv1_weight_sat,
-        "conv2_weight_saturations": conv2_weight_sat,
-        "dense_weight_saturations": dense_weight_sat,
-        "conv1_bias_saturations": conv1_bias_sat,
-        "conv2_bias_saturations": conv2_bias_sat,
-        "dense_bias_saturations": dense_bias_sat,
-        "conv1_accumulator_overflows": 0,
-        "conv2_accumulator_overflows": 0,
-        "dense_accumulator_overflows": 0,
-        "conv1_activation_saturations": 0,
-        "conv2_activation_saturations": 0,
-    }
+    layer_parameters = parameters[:-2]
+    dense_weight, dense_bias = parameters[-2:]
+    quantized_layers = [
+        quantize_layer(weight, bias, activation_format, weight_format)
+        for weight, bias in (*layer_parameters, (dense_weight, dense_bias))
+    ]
+    layer_names = [f"conv{index + 1}" for index in range(len(layer_parameters))] + ["dense"]
+    quantized = {}
+    layer_accumulator_bits = {}
+    counts = dict(saturations)
+    for name, (q_weight, q_bias, weight_sat, bias_sat) in zip(
+            layer_names, quantized_layers, strict=True):
+        quantized[f"{name}_weight"] = q_weight
+        quantized[f"{name}_bias"] = q_bias
+        counts[f"{name}_weight_saturations"] = weight_sat
+        counts[f"{name}_bias_saturations"] = bias_sat
+        counts[f"{name}_accumulator_overflows"] = 0
+        if name != "dense":
+            counts[f"{name}_activation_saturations"] = 0
+        layer_accumulator_bits[name] = required_accumulator_bits(
+            q_weight, q_bias, activation_format.bits)
 
     def activate(accumulator, layer):
         counts[f"{layer}_accumulator_overflows"] += accumulator_overflows(accumulator)
@@ -339,13 +342,18 @@ def run_fixed_candidate(raw_q12, mean, std, parameters, activation_format, weigh
         counts[f"{layer}_activation_saturations"] += clipped
         return values
 
-    h1 = activate(conv_fixed(q_input, q_conv1_weight, q_conv1_bias, 2), "conv1")
-    h1 = max_pool2(h1)
-    h2 = activate(conv_fixed(h1, q_conv2_weight, q_conv2_bias, 2), "conv2")
-    h2 = max_pool2(h2)
-    pooled = adaptive_average_pool_fixed(h2, 8).reshape(len(h2), -1)
+    values = q_input
+    for index in range(len(layer_parameters)):
+        layer = f"conv{index + 1}"
+        values = activate(
+            conv_fixed(values, quantized[f"{layer}_weight"], quantized[f"{layer}_bias"],
+                       (3, 2, 2)[index], CONVOLUTION_STRIDES[index]),
+            layer,
+        )
+    pooled = pool_fixed(values, POOL_BINS).reshape(len(values), -1)
+    q_dense_weight, q_dense_bias = quantized["dense_weight"], quantized["dense_bias"]
     logits_acc = dense_fixed(pooled, q_dense_weight, q_dense_bias)
-    counts["dense_accumulator_overflows"] = accumulator_overflows(logits_acc)
+    counts["dense_accumulator_overflows"] += accumulator_overflows(logits_acc)
     logits = logits_acc.astype(np.float64) / (
         1 << (activation_fraction_bits + weight_format.fraction_bits))
     predictions = logits_acc.argmax(axis=1)
@@ -361,16 +369,25 @@ def run_fixed_candidate(raw_q12, mean, std, parameters, activation_format, weigh
         "no_saturation": no_saturation,
         "scale_q": scale_q,
         "offset_q": offset_q,
-        "quantized": {
-            "conv1_weight": q_conv1_weight,
-            "conv1_bias": q_conv1_bias,
-            "conv2_weight": q_conv2_weight,
-            "conv2_bias": q_conv2_bias,
-            "dense_weight": q_dense_weight,
-            "dense_bias": q_dense_bias,
-        },
+        "quantized": quantized,
         "layer_accumulator_bits": layer_accumulator_bits,
     }
+
+
+def choose_fixed_candidate(raw_q12, mean, std, parameters, float_predictions):
+    attempts = []
+    result = None
+    selected_format = None
+    for candidate_format in WEIGHT_CANDIDATES:
+        candidate = run_fixed_candidate(
+            raw_q12, mean, std, parameters, ACTIVATION, candidate_format, NORM_FRACTION_BITS)
+        agreement = float(np.mean(candidate["predictions"] == float_predictions))
+        attempts.append((candidate_format, agreement, candidate["counts"]))
+        result = candidate
+        if agreement == 1.0 and candidate["no_saturation"] and candidate["overflow_free"]:
+            selected_format = candidate_format
+            break
+    return result, selected_format, attempts
 
 
 def c_array(values):
@@ -390,16 +407,19 @@ def write_constants(output_path, result, activation_format, weight_format, norm_
     quantized = result["quantized"]
     if np.abs(result["scale_q"]).max() >= 2**17:
         raise ValueError("The standardisation scale needs more than 18 bits: it no longer fits one DSP48 port.")
+    conv_shapes = [quantized[f"conv{index}_weight"].shape for index in range(1, 4)]
     header = f"""// Generated by CNN_direct/direct_cnn_hls_export.py; do not edit.
 #pragma once
 #include <ap_int.h>
 
+#define DIRECT_STRIDED_MODEL 1
 #define DIRECT_ACTIVATION_BITS {activation_format.bits}
 #define DIRECT_ACTIVATION_FRACTION_BITS {activation_format.fraction_bits}
 #define DIRECT_WEIGHT_FRACTION_BITS {weight_format.fraction_bits}
 #define DIRECT_NORMALIZATION_FRACTION_BITS {norm_fraction_bits}
 #define DIRECT_CONV1_ACCUMULATOR_BITS {result["layer_accumulator_bits"]["conv1"]}
 #define DIRECT_CONV2_ACCUMULATOR_BITS {result["layer_accumulator_bits"]["conv2"]}
+#define DIRECT_CONV3_ACCUMULATOR_BITS {result["layer_accumulator_bits"]["conv3"]}
 #define DIRECT_DENSE_ACCUMULATOR_BITS {result["layer_accumulator_bits"]["dense"]}
 
 // Inputs are Q12 AX, AY, AZ, GX, GY, GZ. Standardize each axis first,
@@ -408,15 +428,19 @@ def write_constants(output_path, result, activation_format, weight_format, norm_
 static const ap_int<18> DIRECT_INPUT_SCALE_Q[6] = {c_array(result["scale_q"])};
 static const ap_int<{NORM_COEFFICIENT_BITS}> DIRECT_INPUT_OFFSET_Q[6] = {c_array(result["offset_q"])};
 // Conv weights flat in read order: [group of 4 output channels][tap][input channel][output channel in the group].
-static const ap_int<{weight_format.bits}> DIRECT_CONV1_WEIGHT[32 * 15 * 8] =
+static const ap_int<{weight_format.bits}> DIRECT_CONV1_WEIGHT[{conv_shapes[0][0]} * {conv_shapes[0][2]} * {conv_shapes[0][1]}] =
 {c_array(read_order(quantized["conv1_weight"]))};
-static const ap_int<{ACCUMULATOR_BITS}> DIRECT_CONV1_BIAS[32] =
+static const ap_int<{ACCUMULATOR_BITS}> DIRECT_CONV1_BIAS[{conv_shapes[0][0]}] =
 {c_array(quantized["conv1_bias"])};
-static const ap_int<{weight_format.bits}> DIRECT_CONV2_WEIGHT[16 * 7 * 32] =
+static const ap_int<{weight_format.bits}> DIRECT_CONV2_WEIGHT[{conv_shapes[1][0]} * {conv_shapes[1][2]} * {conv_shapes[1][1]}] =
 {c_array(read_order(quantized["conv2_weight"]))};
-static const ap_int<{ACCUMULATOR_BITS}> DIRECT_CONV2_BIAS[16] =
+static const ap_int<{ACCUMULATOR_BITS}> DIRECT_CONV2_BIAS[{conv_shapes[1][0]}] =
 {c_array(quantized["conv2_bias"])};
-static const ap_int<{weight_format.bits}> DIRECT_DENSE_WEIGHT[5][128] =
+static const ap_int<{weight_format.bits}> DIRECT_CONV3_WEIGHT[{conv_shapes[2][0]} * {conv_shapes[2][2]} * {conv_shapes[2][1]}] =
+{c_array(read_order(quantized["conv3_weight"]))};
+static const ap_int<{ACCUMULATOR_BITS}> DIRECT_CONV3_BIAS[{conv_shapes[2][0]}] =
+{c_array(quantized["conv3_bias"])};
+static const ap_int<{weight_format.bits}> DIRECT_DENSE_WEIGHT[5][{quantized["dense_weight"].shape[1]}] =
 {c_array(quantized["dense_weight"])};
 static const ap_int<{ACCUMULATOR_BITS}> DIRECT_DENSE_BIAS[5] =
 {c_array(quantized["dense_bias"])};
@@ -467,13 +491,41 @@ def main():
     print(f"Folded float reference: max logit error {float_error:.6g}; predictions match PyTorch.")
 
     float_predictions = torch_logits.argmax(axis=1)
-    result = run_fixed_candidate(raw_q12, mean, std, parameters, ACTIVATION, WEIGHT, NORM_FRACTION_BITS)
-    agreement = float(np.mean(result["predictions"] == float_predictions))
-    if agreement != 1.0 or not result["no_saturation"] or not result["overflow_free"]:
-        raise RuntimeError(f"Fixed-point validation failed: {agreement:.2%} agreement, {result['counts']}.")
+    result, selected_weight_format, attempts = choose_fixed_candidate(
+        raw_q12, mean, std, parameters, float_predictions)
+
+    if result is None or selected_weight_format is None:
+        last_counts = attempts[-1][2]
+        mismatch_indices = np.flatnonzero(result["predictions"] != float_predictions)
+        details = []
+        for index in mismatch_indices[:5]:
+            float_order = np.argsort(torch_logits[index])
+            fixed_order = np.argsort(result["logits"][index])
+            float_margin = torch_logits[index, float_order[-1]] - torch_logits[index, float_order[-2]]
+            fixed_margin = result["logits"][index, fixed_order[-1]] - result["logits"][index, fixed_order[-2]]
+            details.append(
+                f"window {index}, label={labels[index]}, float={float_predictions[index]} "
+                f"(margin {float_margin:.6g}), fixed={result['predictions'][index]} "
+                f"(margin {fixed_margin:.6g})")
+        for fmt, candidate_agreement, _ in attempts[:-1]:
+            print(f"Weight format {fmt.label}: {candidate_agreement:.2%} agreement; "
+                  f"trying higher precision.")
+        attempt_summary = ", ".join(
+            f"{fmt.label}: {agreement:.2%}" for fmt, agreement, _ in attempts)
+        raise RuntimeError(
+            f"Fixed-point validation failed at all weight formats ({attempt_summary}); "
+            f"last counts={last_counts}. Mismatches: {'; '.join(details) or 'none'}")
+    agreement = 1.0
+    for fmt, candidate_agreement, _ in attempts[:-1]:
+        print(f"Weight format {fmt.label}: {candidate_agreement:.2%} agreement; "
+              f"trying higher precision.")
+    if selected_weight_format != WEIGHT:
+        print(f"Using {selected_weight_format.label} weights to preserve all validation predictions.")
 
     args.output.mkdir(parents=True, exist_ok=True)
-    write_constants(args.output / "direct_cnn_constants.h", result, ACTIVATION, WEIGHT, NORM_FRACTION_BITS)
+    write_constants(
+        args.output / "direct_cnn_constants.h", result, ACTIVATION,
+        selected_weight_format, NORM_FRACTION_BITS)
     write_vectors(args.output, raw_q12, labels, float_predictions, result)
     metadata = {
         "checkpoint": str(args.checkpoint.resolve()),
@@ -482,10 +534,14 @@ def main():
         "validation_mode": base.VALIDATION_MODE,
         "validation_windows": len(labels),
         "class_names": CLASS_NAMES,
+        "architecture": "strided",
+        "hidden_channels": STRIDED_CHANNELS,
+        "convolution_strides": CONVOLUTION_STRIDES,
+        "pool_bins": POOL_BINS,
         "input_q_format": "signed Q12 int16, AX AY AZ GX GY GZ",
         "input_feature_order": "standardized axes, accel squared magnitude, gyro squared magnitude",
         "activation_format": ACTIVATION.label,
-        "weight_format": WEIGHT.label,
+        "weight_format": selected_weight_format.label,
         "normalization_fraction_bits": NORM_FRACTION_BITS,
         "accumulator_bits": ACCUMULATOR_BITS,
         "layer_accumulator_bits": result["layer_accumulator_bits"],
@@ -499,7 +555,7 @@ def main():
     }
     (args.output / "export_metadata.json").write_text(
         json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
-    print(f"A={ACTIVATION.label}, W={WEIGHT.label}, validation agreement={agreement:.2%}.")
+    print(f"A={ACTIVATION.label}, W={selected_weight_format.label}, validation agreement={agreement:.2%}.")
     print(f"Exported constants and validation vectors to {args.output}")
 
 

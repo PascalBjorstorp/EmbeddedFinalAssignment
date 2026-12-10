@@ -23,6 +23,7 @@ LR_FACTOR = 0.5
 LR_PATIENCE = 5
 MIN_LR = 1e-5
 EARLY_STOP_PATIENCE = 25
+STRIDED_CHANNELS = 12
 
 # Physical augmentation (PCFiles/dataset/physical_augment.py): time warp with shifted centre and amplitude gain.
 AUGMENT = dict(p=0.8, speed=0.2, shift=0.1, gain=0.25)
@@ -110,6 +111,34 @@ class IMUCNN(nn.Module):
         return self.classifier(self.features(append_squared_magnitude(x)))
 
 
+class StridedIMUCNN(nn.Module):
+    """Smaller temporal-style CNN that retains the direct model's magnitude inputs."""
+    def __init__(self, channels=STRIDED_CHANNELS):
+        super().__init__()
+        self.features = nn.Sequential(
+            nn.Conv1d(8, channels, kernel_size=7, stride=4, padding=3),
+            nn.BatchNorm1d(channels),
+            nn.ReLU(),
+            nn.Conv1d(channels, channels, kernel_size=5, stride=2, padding=2),
+            nn.BatchNorm1d(channels),
+            nn.ReLU(),
+            nn.Conv1d(channels, channels, kernel_size=5, stride=2, padding=2),
+            nn.BatchNorm1d(channels),
+            nn.ReLU(),
+        )
+        self.average_pool = nn.AdaptiveAvgPool1d(4)
+        self.dropout = nn.Dropout(p=DROPOUT)
+        self.classifier = nn.Linear(channels * 5, 5)
+
+    def forward(self, x):
+        features = self.features(append_squared_magnitude(x))
+        pooled = torch.cat(
+            [self.average_pool(features), features.amax(dim=-1, keepdim=True)],
+            dim=-1,
+        )
+        return self.classifier(self.dropout(pooled.flatten(start_dim=1)))
+
+
 def make_loader(X, y):
     # NumPy recordings are (batch, time, channels). PyTorch Conv1d
     # expects (batch, channels, time). Keep sensor ordering unchanged.
@@ -147,11 +176,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset", type=Path, default=DATA_PATH)
     parser.add_argument("--epochs", type=int, default=EPOCHS)
-    parser.add_argument("--results", type=Path, default=RESULTS)
+    parser.add_argument("--architecture", choices=("direct", "strided"), default="strided",
+                        help="strided is a PyTorch-only temporal-style experiment.")
+    parser.add_argument("--results", type=Path,
+                        help="Output directory (default: architecture-specific results folder).")
     args = parser.parse_args()
     if args.epochs < 1:
         parser.error("--epochs must be positive")
-    results = args.results
+    results = args.results or (
+        RESULTS if args.architecture == "direct" else RESULTS / "strided_12_experiment"
+    )
 
     np.random.seed(SEED)
     torch.manual_seed(SEED)
@@ -180,6 +214,7 @@ def main():
     print(f"Window duration: {WINDOW_SIZE / SAMPLE_RATE_HZ:.3f} s")
     print(f"Training: all filter modes; validation: {VALIDATION_MODE}; classes: {class_names}")
     print("CNN inputs: standardized axes plus squared magnitude features (sum of squares)")
+    print(f"Architecture: {args.architecture}")
 
     X_train, y_train = make_dataset(recordings, labels, train_idx)
     X_val, y_val = make_dataset(recordings, labels, val_idx)
@@ -210,7 +245,8 @@ def main():
     augment = PhysicalAugment(metadata["normalization"], mean, std, device, **AUGMENT)
     print(f"Physical augmentation: {AUGMENT}; dropout: {DROPOUT}; AdamW weight decay: {WEIGHT_DECAY}")
     val_loader = make_loader(X_val, y_val)
-    model = IMUCNN().to(device)
+    model_class = IMUCNN if args.architecture == "direct" else StridedIMUCNN
+    model = model_class().to(device)
     print(model)
     print(f"Trainable parameters: {sum(p.numel() for p in model.parameters() if p.requires_grad):,}")
     criterion = nn.CrossEntropyLoss()  # Includes log-softmax; no softmax in forward().
@@ -292,14 +328,20 @@ def main():
     torch.save({"model_state_dict": best_state, "num_channels": X_train.shape[-1],
                 "model_input_channels": 8,
                 "magnitude_features": "squared_sum_of_standardized_axes",
+                "architecture": args.architecture,
+                "hidden_channels": STRIDED_CHANNELS if args.architecture == "strided" else 16,
                 "num_classes": num_classes, "window_size": WINDOW_SIZE,
-                "class_names": class_names, "pool_bins": POOL_BINS, "dropout": DROPOUT,
+                "class_names": class_names,
+                "pool_bins": POOL_BINS if args.architecture == "direct" else 4,
+                "dropout": DROPOUT,
                 "sample_rate_hz": SAMPLE_RATE_HZ, "training_mode": "mixed",
                 "validation_mode": VALIDATION_MODE, "best_epoch": best_epoch}, results / "imu_cnn.pt")
     np.savez(results / "training_history.npz", **history, learning_rate=lr_history,
              best_epoch=best_epoch, dropout=DROPOUT, weight_decay=WEIGHT_DECAY,
-             augmentation=str(AUGMENT),
-             batch_size=BATCH_SIZE, seed=SEED, pool_bins=POOL_BINS)
+             augmentation=str(AUGMENT), architecture=args.architecture,
+             hidden_channels=STRIDED_CHANNELS if args.architecture == "strided" else 16,
+             batch_size=BATCH_SIZE, seed=SEED,
+             pool_bins=POOL_BINS if args.architecture == "direct" else 4)
     import json
     (results / "source_sampling.json").write_text(json.dumps({"mixture":metadata["mixture"],"draws":source_draws},indent=2)+"\n")
     print(f"Saved model, normalization and training history to {results}")
