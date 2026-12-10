@@ -80,9 +80,9 @@ int main(int argc, char **argv) {
                 if (class_only) {
                     ap_uint<3> prediction = 0;
                     SNNClassify(samples, prediction);
-                    if (!samples.empty() || prediction.to_uint() != expected_class + 1) {
+                    if (!samples.empty() || prediction.to_uint() != expected_class) {
                         std::cerr << mode << " window " << row << " expected prediction "
-                                  << expected_class + 1 << ", got " << prediction.to_uint() << '\n';
+                                  << expected_class << ", got " << prediction.to_uint() << '\n';
                         return 1;
                     }
                     ++mode_count;

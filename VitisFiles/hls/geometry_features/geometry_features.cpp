@@ -17,6 +17,15 @@ static ap_int<43> multiply(ap_int<25> a, ap_int<18> b) {
     return product;
 }
 
+// Dedicated acceleration-rotation DSP: separates its operand mux from the quaternion/gyro datapath.
+static ap_int<43> multiply_rotate(ap_int<25> a, ap_int<18> b) {
+#pragma HLS INLINE off
+#pragma HLS PIPELINE II=1
+    ap_int<43> product = a * b;
+#pragma HLS BIND_OP variable=product op=mul impl=dsp latency=3
+    return product;
+}
+
 static const int WINDOW_SAMPLES = 147;
 static const int TRAJECTORY_POINTS = 37;                    // positions kept out of the 147 samples
 static const int SEGMENTS = TRAJECTORY_POINTS - 1;
@@ -83,7 +92,9 @@ static ap_uint<18> reciprocal(ap_uint<W> x, int &shift) {
     int bits;
     const ap_uint<24> m = mantissa<W>(x, bits);
     shift = 16 + bits;
-    return (lookup(RECIPROCAL_TABLE, m) + 64) >> 7;         // 1 / 1.m from the table, 17 bit
+    const ap_uint<26> rounded = lookup(RECIPROCAL_TABLE, m) + 64;
+#pragma HLS BIND_OP variable=rounded op=add impl=fabric latency=1
+    return rounded >> 7;         // 1 / 1.m from the table, 17 bit
 }
 
 // STAGE 1: INTEGRATE THE WINDOW (while it streams in)
@@ -96,7 +107,9 @@ static void rotation_increment(const ap_int<16> gyro[3], const ap_int<16> previo
     ap_int<22> half_angle[3];                               // Q.24 rad
     ap_uint<34> gyro_sum_squared = 0;
     FOR_EACH_AXIS(i) {
-        gyro_sum[i] = gyro[i] + previous_gyro[i];                                   // trapezoid rule: both samples of the step
+        const ap_int<17> sum = gyro[i] + previous_gyro[i];
+#pragma HLS BIND_OP variable=sum op=add impl=fabric latency=1
+        gyro_sum[i] = sum;                                   // trapezoid rule: both samples of the step
         half_angle[i] = (multiply(gyro_sum[i], GYRO_TO_ANGLE) + 2048) >> 12;
         gyro_sum_squared += multiply(gyro_sum[i], gyro_sum[i]);
     }
@@ -155,22 +168,23 @@ static void rotate_acceleration(ap_int<25> q_w, const ap_int<25> q_v[3], const a
     FOR_EACH_AXIS(i) v16[i] = (q_v[i] + 64) >> 7;
     FOR_EACH_AXIS(i) {
         const int next = (i + 1) % 3, after_next = (i + 2) % 3;
-        twice_cross[i] = (((multiply(x[after_next], v16[next]) - multiply(x[next], v16[after_next])) << 1) + 32) >> 6;
+        twice_cross[i] = (((multiply_rotate(x[after_next], v16[next]) - multiply_rotate(x[next], v16[after_next])) << 1) + 32) >> 6;
     }
     FOR_EACH_AXIS(i) {
         const int next = (i + 1) % 3, after_next = (i + 2) % 3;
-        const ap_int<48> sum = (ap_int<48>(x[i]) << 26) + multiply(twice_cross[i], w16)                          // x + w (2 v x x)
-                             + multiply(twice_cross[after_next], v16[next]) - multiply(twice_cross[next], v16[after_next]);   // + v x (2 v x x)
+        const ap_int<48> sum = (ap_int<48>(x[i]) << 26) + multiply_rotate(twice_cross[i], w16)                          // x + w (2 v x x)
+                             + multiply_rotate(twice_cross[after_next], v16[next]) - multiply_rotate(twice_cross[next], v16[after_next]);   // + v x (2 v x x)
         world[i] = (sum + 32768) >> 16;
     }
 }
 
 // Integrate with trapezoidal sums: velocity and position are scaled by 2 and 4.
-// Retain 37 trajectory points and final velocity for endpoint correction (II=64).
+// Retain 37 trajectory points and final velocity for endpoint correction (II=36).
 static void integrate_window(hls::stream<ap_uint<96> > &window, ap_int<41> kept[TRAJECTORY_POINTS][3],
                              ap_int<33> velocity_sum[3]) {
 #pragma HLS INLINE off
-#pragma HLS ALLOCATION function instances=multiply limit=1      // one multiplier and one table serve the whole stage
+#pragma HLS ALLOCATION function instances=multiply limit=1      // share the gyro/quaternion DSP and lookup table; separate rotation DSP
+#pragma HLS ALLOCATION function instances=multiply_rotate limit=1
 #pragma HLS ALLOCATION function instances=table_entries limit=1
     ap_int<25> q_w = 1 << 23, q_v[3] = {0, 0, 0};           // attitude quaternion, starts as identity
     ap_int<16> previous_gyro[3] = {0, 0, 0};
@@ -179,7 +193,7 @@ static void integrate_window(hls::stream<ap_uint<96> > &window, ap_int<41> kept[
     FOR_EACH_AXIS(i) velocity_sum[i] = 0;
 
     for (int sample = 0; sample < WINDOW_SAMPLES; sample++) {
-#pragma HLS PIPELINE II=64
+#pragma HLS PIPELINE II=36
         // -------- unpack: gx gy gz in bits 47:0, ax ay az in bits 95:48 --------
         const ap_uint<96> word = window.read();
         ap_int<16> gyro[3];

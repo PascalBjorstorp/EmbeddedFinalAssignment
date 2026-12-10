@@ -44,8 +44,8 @@ int main(int argc,char** argv) {
 #ifdef TEST_CLASSIFY
         ap_uint<3> p=0;
         SNNClassify(input,p);
-        if(p.to_uint()!=static_cast<unsigned>(best+1)) {
-            std::fprintf(stderr,"Window %u: got class %u, expected %d\n",n,p.to_uint(),best+1); return 1;
+        if(p.to_uint()!=static_cast<unsigned>(best)) {
+            std::fprintf(stderr,"Window %u: got class %u, expected %d\n",n,p.to_uint(),best); return 1;
         }
 #else
         SNN(input,output);

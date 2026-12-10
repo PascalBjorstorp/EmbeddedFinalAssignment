@@ -49,7 +49,10 @@ static activation_t relu_requantize(ap_int<W> value) {
 static void products(ap_int<25> x, const ap_int<18> w[LANES], ap_int<43> p[LANES]) {
 #pragma HLS INLINE off
 #pragma HLS PIPELINE II=1
+#pragma HLS ARRAY_PARTITION variable=w complete
+#pragma HLS ARRAY_PARTITION variable=p complete
     for (int lane = 0; lane < LANES; lane++) {
+#pragma HLS UNROLL
         ap_int<43> product = x * w[lane];
 #pragma HLS BIND_OP variable=product op=mul impl=dsp latency=3
         p[lane] = product;
@@ -72,7 +75,13 @@ static void network_input(hls::stream<ap_uint<96> > &samples, activation_t x[SAM
             value = round_clip<SHIFT>(
                 ap_int<44>(multiply(q12, DIRECT_INPUT_SCALE_Q[channel])
                            + DIRECT_INPUT_OFFSET_Q[channel]));
-            const ap_int<2 * DIRECT_ACTIVATION_BITS> square = value * value;
+            // Reuse two lanes of the convolution DSP bank for the exact 24-bit square.
+            ap_int<18> operands[LANES] = {ap_int<18>(ap_uint<17>(value)), ap_int<18>(value >> 17), 0, 0};
+            ap_int<43> parts[LANES];
+            products(value, operands, parts);
+            const ap_int<2 * DIRECT_ACTIVATION_BITS> square =
+                ap_int<2 * DIRECT_ACTIVATION_BITS>(parts[0]) +
+                (ap_int<2 * DIRECT_ACTIVATION_BITS>(parts[1]) << 17);
             if (channel == 0) accel = square;
             else if (channel < 3) accel += square;
             else if (channel == 3) gyro = square;
@@ -128,22 +137,20 @@ static void convolution(const Weight weight[OUT * K * IN], const Bias bias[OUT],
     }
 }
 
-template <int N>
+// Exact unsigned division by three: a shift/add reciprocal followed by
+// a small remainder correction. The quotient is never overestimated.
+template<int N>
 static ap_uint<N> divide_by_3(ap_uint<N> value) {
 #pragma HLS INLINE off
-    const int BITS = N + (N & 1);
-    static const ap_uint<2> quotient_digit[12] = {0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3};
-    static const ap_uint<2> remainder_digit[12] = {0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2};
-    ap_uint<BITS> bits = value;
-    ap_uint<2> remainder = 0;
-    for (int step = 0; step < BITS / 2; step++) {
-        PRODUCT_PER_CLOCK
-        const unsigned digit =
-            (unsigned(remainder) << 2) | unsigned(bits.range(BITS - 1, BITS - 2));
-        remainder = remainder_digit[digit];
-        bits = (bits << 2) | quotient_digit[digit];
-    }
-    return bits;
+#pragma HLS PIPELINE II=1
+    static_assert(N<=26, "Recheck the remainder bound for wider pooling sums");
+    const ap_uint<N> q0=(value>>2)+(value>>4);
+    const ap_uint<N> q1=q0+(q0>>4);
+    const ap_uint<N> q2=q1+(q1>>8);
+    const ap_uint<N> q=q2+(q2>>16);
+    const ap_uint<5> r=value-(q+(q<<1));
+    const ap_uint<3> correction=(r>=3)+(r>=6)+(r>=9)+(r>=12)+(r>=15);
+    return q+correction;
 }
 
 static ap_uint<3> classify(const activation_t features[LENGTH3 * CHANNELS]) {
@@ -165,6 +172,7 @@ static ap_uint<3> classify(const activation_t features[LENGTH3 * CHANNELS]) {
             }
         }
         for (int bin = 0; bin < BINS; bin++) {
+            PRODUCT_PER_CLOCK
             dense_input[channel * (BINS + 1) + bin] =
                 activation_t(divide_by_3<SUM_BITS>(sums[bin] + 1));
         }
@@ -191,12 +199,12 @@ static ap_uint<3> classify(const activation_t features[LENGTH3 * CHANNELS]) {
 void direct_cnn(hls::stream<ap_uint<96> > &samples, ap_uint<3> &predicted) {
 #pragma HLS INTERFACE mode=ap_ctrl_none port=return
 #pragma HLS INTERFACE mode=axis port=samples
-#pragma HLS INTERFACE mode=ap_vld port=predicted
+#pragma HLS INTERFACE mode=ap_vld port=predicted register
 #pragma HLS ALLOCATION function instances=products limit=1
 #pragma HLS ALLOCATION function instances=multiply limit=1
-#pragma HLS ARRAY_PARTITION variable=DIRECT_CONV1_WEIGHT cyclic factor=4
-#pragma HLS ARRAY_PARTITION variable=DIRECT_CONV2_WEIGHT cyclic factor=4
-#pragma HLS ARRAY_PARTITION variable=DIRECT_CONV3_WEIGHT cyclic factor=4
+#pragma HLS ARRAY_RESHAPE variable=DIRECT_CONV1_WEIGHT cyclic factor=4
+#pragma HLS ARRAY_RESHAPE variable=DIRECT_CONV2_WEIGHT cyclic factor=4
+#pragma HLS ARRAY_RESHAPE variable=DIRECT_CONV3_WEIGHT cyclic factor=4
 #pragma HLS BIND_STORAGE variable=DIRECT_CONV1_WEIGHT type=rom_1p impl=lutram
 #pragma HLS BIND_STORAGE variable=DIRECT_CONV2_WEIGHT type=rom_1p impl=lutram
 #pragma HLS BIND_STORAGE variable=DIRECT_CONV3_WEIGHT type=rom_1p impl=lutram

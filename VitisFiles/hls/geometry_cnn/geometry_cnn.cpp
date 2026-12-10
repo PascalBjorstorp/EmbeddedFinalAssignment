@@ -76,13 +76,22 @@ static void convolution(const Weight weight[CONV_CHANNELS][INPUT_CHANNELS][3], c
 #pragma HLS INLINE
     for (int o = 0; o < CONV_CHANNELS; o++) for (int position = 0; position < FEATURE_POINTS; position++) {
         SEQUENTIAL
-        ap_int<40> accumulator = bias[o];
-        for (int c = 0; c < INPUT_CHANNELS; c++) for (int tap = 0; tap < 3; tap++) {
-            PRODUCT_PER_CLOCK
-            const int source = position + tap - 1;          // outside 0..15 this is the zero padding: no product
-            if (source >= 0 && source < FEATURE_POINTS) accumulator += multiply(input[c][source], weight[o][c][tap]);
+        // Separate tap accumulators shorten the feedback path while sharing one DSP.
+        ap_int<40> accumulator[3] = {ap_int<40>(bias[o]), 0, 0};
+#pragma HLS ARRAY_PARTITION variable=accumulator complete
+        for (int c = 0; c < INPUT_CHANNELS; c++) {
+#pragma HLS PIPELINE II=3
+            for (int tap = 0; tap < 3; tap++) {
+#pragma HLS UNROLL
+                const int source = position + tap - 1;
+                if (source >= 0 && source < FEATURE_POINTS) accumulator[tap] += multiply(input[c][source], weight[o][c][tap]);
+            }
         }
-        output[o][position] = activation<SHIFT>(accumulator);
+        const ap_int<40> partial = accumulator[0] + accumulator[1];
+#pragma HLS BIND_OP variable=partial op=add impl=fabric latency=1
+        const ap_int<40> total = partial + accumulator[2];
+#pragma HLS BIND_OP variable=total op=add impl=fabric latency=1
+        output[o][position] = activation<SHIFT>(total);
     }
 }
 
