@@ -1,7 +1,7 @@
 {
   "model": "direct_mix_late_pointwise",
   "seed": 44,
-  "epoch": 53,
+  "epoch": 59,
   "parameter_count": 14208,
   "beta_q15": [
     28824,
@@ -9,21 +9,51 @@
     28824
   ],
   "threshold_q12": [
-    2254,
-    1056,
-    823
+    2237,
+    1101,
+    735
   ],
-  "checkpoint_sha256": "15eedfddf7b85c27997070870676203872520dcd194fcd35eac69d0652cc76b1",
-  "golden_sha256": "3de56bf225ced59def6cd411ceae8918a306562b7de97b74b230402c26192624",
+  "checkpoint_sha256": "16e040c99c4909d88ba3895f5d3e604665f586729016f36a9e22f83b043c821a",
+  "golden_sha256": "da49113bb65c627c13d80ad0661a9601127c6217df2485bb49f7cba86443b550",
   "modes": [
     "unfiltered",
     "FIR",
     "IIR"
   ],
   "test_accuracy": {
-    "unfiltered": 0.918,
-    "FIR": 0.918,
-    "IIR": 0.926
+    "unfiltered": 0.948,
+    "FIR": 0.958,
+    "IIR": 0.952
   },
-  "vectors": 1500
+  "vectors": 1500,
+  "validation_accuracy": 0.9866220735785953,
+  "training_settings": {
+    "architecture": "direct_mix_late_pointwise",
+    "parameters": 14208,
+    "seed": 44,
+    "epochs": 60,
+    "steps": 48,
+    "batch_size": 32,
+    "noise": 0.2,
+    "granularity": "sample",
+    "fractions": {
+      "O": 0.13333333333333336,
+      "A": 0.5333333333333334,
+      "S": 0.3333333333333333
+    },
+    "device": "cpu",
+    "threads": 2,
+    "logical_cpus": [
+      4,
+      5
+    ],
+    "beta_q15": 28824,
+    "dataset_fingerprints": {
+      "dataset.npz": "170d7ee9d75ab7ca7557bbd36fa8f67f2489693268fe00580cfca3d87411445c",
+      "manifest.csv": "07d2a070ba891f2f795b49f67c827b7a141432ea4d41268a676231cfd5f71f8c",
+      "normalization.json": "cfa1c1e9f55d3a429491daf6d1b4717ae499e6afaad5d11b75fc1180c0e1dbb3",
+      "export_config.json": "777110a3661911cd96c0c0c778a409e3b4779be919299b072fba86e2fecc2907",
+      "lineage.csv": "1ee2a7831665258f900fc88ebf38ef1dbd939984cb993bc98a3f390bf7b8e956"
+    }
+  }
 }
