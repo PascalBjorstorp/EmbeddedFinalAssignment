@@ -143,22 +143,19 @@ reference against PyTorch, then validates 24:9 activations and starts with
 12:3 weights. If weight quantization changes a validation prediction, it tries
 14:3, 16:3 and 18:3 weights in order, selecting the narrowest format that
 matches every PyTorch prediction without saturation or accumulator overflow.
-Constants, vectors and numeric results go to `.build/direct_cnn_hls/`.
+The generated constants and C-simulation vectors are written directly to the
+tracked `VitisFiles/hls/CNN_direct/model/` folder, so `git status` will show
+them for review and commit. Export metadata remains under
+`.build/direct_cnn_hls/`.
 The exporter also derives per-layer HLS MAC accumulator widths from a
 worst-case bound over the full signed activation range and quantized weights.
 The strided HLS core uses three convolutions (8→12, 12→12, 12→12; kernel/stride
 7/4, 5/2, 5/2), four rounded average bins plus a global maximum, and a
 60→5 classifier. The top-level streaming interface is unchanged.
 
-The checked-in model package is still the legacy two-layer model until the
-12-channel checkpoint is exported and installed. After confirming the export,
-replace its constants and C-simulation vectors with:
-
-```bash
-cp .build/direct_cnn_hls/direct_cnn_constants.h VitisFiles/hls/CNN_direct/model/
-cp .build/direct_cnn_hls/validation_input_q12.txt VitisFiles/hls/CNN_direct/model/
-cp .build/direct_cnn_hls/validation_expected_fixed.txt VitisFiles/hls/CNN_direct/model/
-```
+The checked-in model package remains the legacy two-layer model until the
+12-channel export passes validation. A successful export replaces the tracked
+constants and vectors directly; inspect the resulting diff before committing.
 
 The core lives in `VitisFiles/hls/CNN_direct/` and uses `VitisFiles/hls/tb_window_cnn.cpp`.
 Run the repository's Vitis HLS Tcl flow from the root; it builds the bundled model package:

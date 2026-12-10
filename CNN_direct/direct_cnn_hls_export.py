@@ -25,7 +25,8 @@ RESULTS = base.RESULTS
 STRIDED_RESULTS = RESULTS / "strided_12_experiment"
 DEFAULT_CHECKPOINT = STRIDED_RESULTS / "imu_cnn.pt"
 DEFAULT_PREPROCESSING = STRIDED_RESULTS / "preprocessing.npz"
-DEFAULT_OUTPUT = ROOT / ".build" / "direct_cnn_hls"
+DEFAULT_OUTPUT = ROOT / "VitisFiles" / "hls" / "CNN_direct" / "model"
+DEFAULT_METADATA_OUTPUT = ROOT / ".build" / "direct_cnn_hls" / "export_metadata.json"
 Q12_SCALE = 4096
 NORM_FRACTION_BITS = 24
 NORM_COEFFICIENT_BITS = 32
@@ -473,6 +474,7 @@ def main():
     parser.add_argument("--preprocessing", type=Path, default=DEFAULT_PREPROCESSING)
     parser.add_argument("--dataset", type=Path, default=DATA_PATH)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
+    parser.add_argument("--metadata-output", type=Path, default=DEFAULT_METADATA_OUTPUT)
     args = parser.parse_args()
     for path in (args.checkpoint, args.preprocessing):
         if not path.is_file():
@@ -553,10 +555,12 @@ def main():
         "fixed_max_logit_error": float(np.max(np.abs(result["logits"] - torch_logits))),
         "fixed_numeric_counts": result["counts"],
     }
-    (args.output / "export_metadata.json").write_text(
+    args.metadata_output.parent.mkdir(parents=True, exist_ok=True)
+    args.metadata_output.write_text(
         json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
     print(f"A={ACTIVATION.label}, W={selected_weight_format.label}, validation agreement={agreement:.2%}.")
     print(f"Exported constants and validation vectors to {args.output}")
+    print(f"Export metadata written to {args.metadata_output}")
 
 
 if __name__ == "__main__":

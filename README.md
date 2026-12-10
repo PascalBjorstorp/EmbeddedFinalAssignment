@@ -373,24 +373,24 @@ geometric CNN's Q6 trajectory pipeline.
 
 The currently checked-in HLS constants and vectors are for the former
 two-layer model, so a clean checkout still builds that legacy implementation.
-To export the selected 12-channel checkpoint and replace the bundled HLS
-package:
+Run the exporter to validate the 12-channel checkpoint and write its constants
+and C-simulation vectors directly into the tracked HLS model folder:
 
 ```bash
 python CNN_direct/cnn_mlp.py
 python CNN_direct/direct_cnn_hls_export.py
-cp .build/direct_cnn_hls/direct_cnn_constants.h VitisFiles/hls/CNN_direct/model/
-cp .build/direct_cnn_hls/validation_input_q12.txt VitisFiles/hls/CNN_direct/model/
-cp .build/direct_cnn_hls/validation_expected_fixed.txt VitisFiles/hls/CNN_direct/model/
+git status --short
 IMU_BUILD_DIR="$PWD/.build" IMU_HLS_CORE=direct_cnn \
     vitis-run --mode hls --tcl scripts/setup_hls.tcl
 ```
 
 The exporter defaults to `CNN_direct/results/strided_12_experiment/`. Its
-fixed-point validation must pass before it writes the export. The Tcl flow
-then C-simulates against those fixed-point predictions, synthesizes the core,
-and exports the IP. The gesture project loads it as the Direct CNN
-reconfigurable module.
+fixed-point validation must pass before it replaces the tracked constants and
+vectors; metadata remains in ignored `.build/direct_cnn_hls/`. Review the
+tracked HLS model changes, then commit and push them if they are the intended
+model version. The Tcl flow C-simulates against the exported predictions,
+synthesizes the core, and exports the IP. The gesture project loads it as the
+Direct CNN reconfigurable module.
 
 ## Temporal CNN on the FPGA (HLS)
 
