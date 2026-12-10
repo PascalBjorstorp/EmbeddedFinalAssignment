@@ -3,6 +3,8 @@
 /export
 /test_data/
 !hls_config.cfg
+!hls_scores.cfg
+!checkpoint.json
 
 # Ignore object files and dependent files
 .o

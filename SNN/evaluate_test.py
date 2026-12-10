@@ -169,7 +169,7 @@ def main():
     expected = np.repeat(np.arange(len(CLASSES)), [len(group) for group in groups])
     decimation, window, mu, gain = hardware_settings()
     if window != 147:
-        parser.error("The v3-0002 HLS model expects 147 samples per window")
+        parser.error("The direct-input HLS model expects 147 samples per window")
     constants = preprocessing_constants(DEFAULT_CAL)
     tasks = ((p, constants, decimation, window, mu, gain) for p in paths)
     prepared = []
@@ -189,7 +189,7 @@ def main():
     f1 = [result["macro_f1"] for result in by_mode.values()]
     summary = dict(recordings=len(paths), scores_by_mode=by_mode, mean_macro_f1=float(np.mean(f1)),
                    worst_macro_f1=min(f1), classes=CLASSES, window_samples=window, decimation=decimation,
-                   weights_sha256=sha256(SNN_HLS / "snn_weights.h"), calibration_sha256=sha256(DEFAULT_CAL),
+                   weights_sha256=sha256(SNN_HLS / "direct_weights.h"), calibration_sha256=sha256(DEFAULT_CAL),
                    normalization=dict(mu_q6=mu.tolist(), gain_q20=gain.tolist()),
                    reconstructed_cues=sum(d[3] == "recorder_protocol" for d in details),
                    recordings_with_near_rail_gesture_samples=sum(d[4] > 0 for d in details))

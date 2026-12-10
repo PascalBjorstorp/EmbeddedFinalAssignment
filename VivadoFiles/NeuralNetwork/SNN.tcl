@@ -1,5 +1,15 @@
-# Exported from GestureIntegration_v2 (SNN) with Vivado 2026.1.
+# Exported from GestureIntegration_v2 with Vivado 2026.1 after installing
+# the direct-input SNNClassify IP (revision 2114910749 in that project).
 # The SNN class adapter maps its 1..5 predictions to the shared 0..4 bus.
+if {![llength [get_ipdefs -quiet -all xilinx.com:hls:SNNClassify:1.0]]} {
+    error "Add the packaged direct-input SNNClassify IP repository to this project before sourcing SNN.tcl."
+}
+if {![can_resolve_reference snn_class_index]} {
+    set adapter [file join [file dirname [file normalize [info script]]] snn_class_index.vhd]
+    add_files -norecurse $adapter
+    update_compile_order -fileset sources_1
+}
+
 create_bd_design SNN
 current_bd_design SNN
 

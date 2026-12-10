@@ -1,0 +1,29 @@
+{
+  "model": "direct_mix_late_pointwise",
+  "seed": 44,
+  "epoch": 53,
+  "parameter_count": 14208,
+  "beta_q15": [
+    28824,
+    28824,
+    28824
+  ],
+  "threshold_q12": [
+    2254,
+    1056,
+    823
+  ],
+  "checkpoint_sha256": "15eedfddf7b85c27997070870676203872520dcd194fcd35eac69d0652cc76b1",
+  "golden_sha256": "3de56bf225ced59def6cd411ceae8918a306562b7de97b74b230402c26192624",
+  "modes": [
+    "unfiltered",
+    "FIR",
+    "IIR"
+  ],
+  "test_accuracy": {
+    "unfiltered": 0.918,
+    "FIR": 0.918,
+    "IIR": 0.926
+  },
+  "vectors": 1500
+}

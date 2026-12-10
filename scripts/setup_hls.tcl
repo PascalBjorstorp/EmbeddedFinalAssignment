@@ -34,11 +34,11 @@ open_project -reset $core
 set_top $top
 add_files -cflags $flags [file join $src $source]
 foreach f $testbench {add_files -tb -cflags $flags [file join $src $f]}
-set snn_sim 0
-if {$core eq "SNN" && [file isfile [file join $src test_data snn_vectors.bin]]} {
-    add_files -tb [file join $src tb_snn.cpp]
-    add_files -tb [file join $src test_data]
-    set snn_sim 1
+if {$core eq "SNN"} {
+    set golden [file join $src golden_vectors.bin]
+    if {![file isfile $golden]} {error "Missing SNN golden vectors: $golden"}
+    add_files -tb [file join $src tb_classify.cpp]
+    add_files -tb $golden
 }
 open_solution -reset solution1 -flow_target vivado
 set_part xc7z020clg400-1
@@ -46,7 +46,7 @@ create_clock -period 8 -name default
 set_clock_uncertainty $uncertainty
 config_rtl -reset state -reset_level high
 if {[llength $vectors]} {csim_design -argv "\"[lindex $vectors 0]\" \"[lindex $vectors 1]\""}
-if {$snn_sim} {csim_design -argv --class-only}
+if {$core eq "SNN"} {csim_design}
 csynth_design
 export_design -format ip_catalog
 set dest [file join $out ip $core]

@@ -1,57 +1,32 @@
-# Validated v3-0002 SNN
+# Direct-input SNN for PYNQ-Z2
 
-This Vitis HLS component targets the PYNQ-Z2 (`xc7z020clg400-1`) with an 8 ns clock constraint. `snn_weights.h` contains the exact signed Q12 weights and biases from `SNN_v3_0002_Validated_HLS_Golden.zip`. The build has no dependency on the floating-point checkpoint or the FIR/IIR HLS components.
+The `SNN` Vitis HLS component builds `SNNClassify` for `xc7z020clg400-1` with an 8 ns clock. It uses the weights in `direct_weights.h`.
 
-## Class output in GestureIntegration
+## Frozen checkpoint and verified behavior
 
-The free-running `SNNClassify` HLS IP in the `SNN_NN` block design exposes a 3-bit `prediction` and a one-clock `prediction_ap_vld` pulse. It accepts a window whenever 147 samples are transferred on its ready/valid input stream. The class codes are 1 for idle, 2 for square, 3 for triangle, 4 for circle and 5 for stroke. The `snn_class` adapter maps these to 0–4 on the partition's `nn_class` port and maps invalid codes to 7. GeoCNN and Direct CNN already emit zero-based classes.
+- `direct_mix_late_pointwise`, seed 44, epoch 53. This checkpoint was chosen by validation (tied strongest late validation floor on square/triangle, with higher late validation accuracy), not for the highest test score. Its validation accuracy was 99.16%; the reused real benchmark was 91.8% FIR, 92.6% IIR and 91.8% unfiltered. FIR/IIR mean: 92.2%. The model family's three-seed median was 92.8%, not the score of this checkpoint.
+- Signed Q12 samples are repeated twice and routed through grouped 9-tap Conv–LIF, dense pointwise Conv–LIF, 7-tap dilation-3 Conv–LIF and an integrated weighted spike readout. All history, membranes and sums start at zero each 147-sample window. FIR/IIR, calibration and normalization stay upstream.
+- `SNNClassify` accepts 147 transferred 96-bit words (GX, GY, GZ, AX, AY, AZ from low to high) and outputs a one-based class and valid pulse. `SNN` is the diagnostic top and returns five signed 32-bit integer scores and a zero-based class. Class order is idle, square, triangle, circle, stroke. Ties take the first index. Both tops keep the previous stream and reset configuration.
+- Verified on the host using the repo's real `snn.h`, an arbitrary-precision integer library and a stream simulation shim. Two test executables matched 7,500 raw scores and 1,500 class outputs for the `SNN` top and 1,500 class outputs for `SNNClassify`. Golden scores come from the independent Python integer replay, not from either C++ top. The packed vectors are from the normalized Q12 boundary. The shim does not model RTL backpressure or timing.
 
-`./setup.sh gesture` builds and packages the streaming `SNNClassify:1.0` IP from the tracked weight header. When the imported golden vectors are present, the setup flow also tests the one-based predictions. To build just the streaming core, run from the repository root:
+## Build and verify
 
-```bash
-IMU_BUILD_DIR="$PWD/.build" IMU_HLS_CORE=SNNClassify \
-  vitis-run --mode hls --tcl scripts/setup_hls.tcl
-```
-
-Both HLS tops share the same integer inference function.
-
-## Golden verification stream
-
-The top function is `SNN`. Each `ap_ctrl_hs` transaction accepts 147 transfers on `samples` and returns one transfer on `results`. Both are AXI4-Stream data streams. The fixed transaction length defines window boundaries. For continuous inference, hold `ap_start` high and drive both stream handshakes. The core clears its encoder accumulators, histories, membranes and readout sums at the beginning of each transaction. The upstream IMU preprocessing runs continuously.
-
-| Port | Width | Data layout |
-|---|---:|---|
-| `samples` | 96 | Signed Q12 lanes from low to high are GX, GY, GZ, AX, AY, AZ. Wire the `imu_window` data, valid and ready signals directly to the corresponding stream signals. |
-| `results` | 168 | Bits 159:0 contain five signed 32-bit integrated Q12 scores, lowest word first. Bits 167:160 contain the winning index. |
-
-Score order is idle, square, triangle, circle, stroke. Ties choose the first class. At the input boundary the encoder reads axes in AX, AY, AZ, GX, GY, GZ order and emits interleaved positive and negative spikes for two ticks per sample. Both causal convolutions place the current tick at tap 6. The LIF update rounds leakage to Q12, then rounds the sum of leakage and drive to Q8 before saturating the membrane and comparing against the signed Q12 threshold.
-
-## Six-port Vivado block
-
-`SNN Classifier` exposes `rst` (synchronous active high), `clk`, `nn_start`, `nn_data[95:0]`, `predict_Ready` and `predictions[2:0]`. Assert `nn_start` on each rising edge that supplies a sample. After 147 accepted samples, wait for the one-clock `predict_Ready` pulse before supplying the next window. Sample gaps within a window are supported. The input lane order is the same as the HLS stream. The prediction is held until the next result and uses 1–5 in the same class order. Argmax uses the integrated scores.
-
-GestureIntegration uses the free-running streaming HLS core and the shared ready/valid interface.
-
-After HLS synthesis, run the following from the repository root to reproduce the standalone package. The first argument is the HLS synthesis work directory.
-
-```bash
-vivado -mode batch -source scripts/package_snn_classifier.tcl \
-  -tclargs .build/snn-v3-0002-hls Vivado/ip/SNN_Classifier
-```
-
-## Build and verification
-
-Run these commands from the component directory. The import script needs Python with NumPy. It regenerates the weight header and local test vectors from the validated archive without requantizing the supplied values.
+Open the existing `SNN` component in Vitis and use `hls_config.cfg` for C simulation, synthesis and IP packaging. To run the class and score regressions from the terminal, configure the Vitis environment first, then run these commands from the repository root.
 
 ```bash
 cd VitisFiles/hls/SNN
-source /tools/2026.1/Vitis/settings64.sh
-python3 import_golden.py ~/Downloads/SNN_v3_0002_Validated_HLS_Golden.zip
-
-work=../../../.build/snn-v3-0002-hls
-vitis-run --mode hls --csim --config hls_config.cfg --hls.syn.top=SNN --work_dir "$work"
-v++ --compile --mode hls --config hls_config.cfg --hls.syn.top=SNN --work_dir "$work"
-vitis-run --mode hls --cosim --config hls_config.cfg --hls.syn.top=SNN --work_dir "$work" --hls.cosim.argv=--smoke
+vitis-run --mode hls --csim --config hls_scores.cfg --work_dir ../../../.build/snn-direct-scores
+vitis-run --mode hls --csim --config hls_config.cfg --work_dir ../../../.build/snn-direct-classify
+v++ --compile --mode hls --config hls_config.cfg --work_dir ../../../.build/snn-direct-classify
+vitis-run --mode hls --package --config hls_config.cfg --work_dir ../../../.build/snn-direct-classify
 ```
 
-C-sim replays all 897 windows and compares each of the 4,485 raw output scores, each prediction and all 15 supplied encoder traces. The co-sim command above scores the first window from each mode and skips the remaining RTL transactions. Omit `--hls.cosim.argv=--smoke` for full replay. The vectors start at the normalized Q12 boundary. Raw-IMU-to-Q12 parity is a separate test.
+`hls_config.cfg` selects `tb_classify.cpp`. `hls_scores.cfg` selects `tb_direct.cpp`. Both use `golden_vectors.bin`, with 500 windows each for unfiltered, FIR and IIR inputs in that order. Each window contains 147×6 little-endian int16 values in model order, followed by five little-endian int32 scores. The original v3-0002 testbench and weight importer are retained for the original checkpoint.
+
+## Import into Vivado
+
+Add the packaged `SNNClassify` directory containing `component.xml` to the Vivado IP repository. Source `VivadoFiles/NeuralNetwork/SNN.tcl` to create the `SNN` block design. The Tcl loads the adjacent `snn_class_index.vhd` if needed. If the project already contains the SNN partition, use **Report IP Status → Upgrade Selected** on its `SNNClassify` instance and update the DFX block design container.
+
+Check the DFX partition fit, routed setup and hold slack at 8 ns, and the inference window deadline after replacing the packaged IP. The supplied host tests cover model arithmetic and packed lane order. RTL backpressure and board operation require a hardware build.
+
+`checkpoint.json` records provenance and fixed-point constants. `host_scores.log` and `host_classes.log` contain the supplied portable host verification results. The HLS configurations use the Vitis stream headers. The `host/` shim supports standalone compilation.

@@ -20,12 +20,10 @@ for a CPU run or `--epochs` to override the training duration. Install the two
 packages in `requirements.txt` if using a new environment.
 
 The output is `.build/snn-training/snn_weights.h` by default, or the path passed
-with `--output`. It contains the signed Q12 weights and biases, Q15 leak, and Q12
-thresholds consumed directly by [Vitis HLS](../VitisFiles/hls/SNN/SNN.cpp). To deploy
-new weights, use the generated header as `VitisFiles/hls/SNN/snn_weights.h` and
-rebuild the SNN IP. The existing golden score vectors belong to the original
-checkpoint and need to be regenerated for score comparisons after switching
-weights.
+with `--output`. It contains weights and fixed-point constants for the original
+v3-0002 architecture. The current [Vitis HLS component](../VitisFiles/hls/SNN/README.md)
+uses the direct-input architecture and its own `direct_weights.h` and golden
+vectors.
 
 ## Evaluate the independent test recordings
 
