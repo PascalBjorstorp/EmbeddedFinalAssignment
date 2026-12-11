@@ -45,6 +45,9 @@ Vivado
 # Operational IMU calibration, required to reproduce the HLS constants.
 !AnalysisResults/calibrated_20261207_142139/calibration_operational.json
 
+# GeoCNN checkpoint metrics and the training curve of the same run.
+!CNN_geo/models/geometry_classifier_*.json
+
 
 # Generated CNN models, plots, and experiment results
 CNN_direct/results/

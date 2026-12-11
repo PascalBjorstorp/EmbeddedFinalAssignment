@@ -46,14 +46,20 @@ Use `--archive path/to/gesture-training-data-v2.tar` for offline installation.
 ## Geometric CNN
 
 `CNN_geo/models/geometry_classifier.npz` contains the 1,733-parameter
-CNN (11,408 MACs/inference), feature scaler, class order and confirmation
-thresholds. Six training seeds achieved 5,373/5,382 correct original
-validation predictions (99.83%). All 648 expected continuous detections
-were confirmed exactly once, with no incorrect geometric class entries
-and all 324 inter-gesture stroke–idle–stroke sequences preserved.
-Across all six seeds, the shortest correct run is 31 and the longest
-incorrect geometric run is 22 predictions. These are repeatedly used
-validation/calibration recordings, not an independent test.
+CNN (11,408 MACs/inference), feature scaler, class order, confirmation
+thresholds and the training seed (8128). The HLS constants are exported from
+this checkpoint. Its training curve (loss and learning rate of every update,
+validation accuracy every 100 updates) is stored next to it in
+`geometry_classifier_training.json` and plotted in
+`geometry_classifier_training.png`; the training script writes both for every
+run. The checkpoint gets 897/897 correct validation windows. The sliding
+window replay over the 299 validation recordings (88,032 windows, 540
+geometric runs) has a shortest correct run of 32 and a longest wrong
+geometric run of 14 predictions, with no missed and no false shapes
+(`AnalysisResults/classification/geo_continuous_validation.json`). The six
+seeds of this recipe (42, 123, 2026, 7, 314 and 8128) made 3, 3, 4, 3, 3 and 0
+errors on the 897 validation windows. Seed 8128 has the fewest errors and is
+the exported one, so these numbers are not an independent test.
 
 For each compensated Q6 window of 147 samples, reconstruct the 3D path,
 select 37 fixed time indices and resample to 16 equally spaced arc-length
@@ -69,14 +75,18 @@ Conv1d (output, input, kernel), Linear (output, input).
 Argmax, then confirm a candidate class after 27 consecutive predictions
 for square/triangle/circle or 10 for idle/stroke.
 
-Historical exported model: 4,000 updates; historical batch quotas 6 O / 96 A / 26 S. New training uses the shared v2 source fractions. Keep 30% of
-windows unchanged, shift 45% by ±8 or ±16 samples, and truncate 25%
-by ±32, ±48, ±64 or ±80 samples with compensated-zero padding. Assign
-truncated geometric examples to stroke if the retained original path
-fraction is below 60%; otherwise retain their original label. These
-are training augmentations, not new independent S data. Validation
-windows are unchanged. The exported default seed retrained to identical
-weights and scaler on the tested GPU/software environment.
+Exported model: seed 8128, 4,000 updates of 128 windows, AdamW (learning rate
+0.003, weight decay 0.001, cosine schedule to 0.0002) and the shared v2 source
+fractions (1/6 O, 2/3 A, 1/6 S). Keep 30% of windows unchanged, move 45% by
+±4, ±8, ±12 or ±16 samples, and truncate 25% by one of 13 offsets between
+±24 and ±80 samples (`PARTIAL_SHIFTS` in the script). Original recordings fill
+a moved window with the samples of their recorded stream around the window,
+so it holds real motion;
+samples beyond the recording, augmented recordings and synthetic recordings
+get zero-motion padding. Assign truncated geometric examples to stroke if the
+retained original path fraction is below 60%; otherwise retain their original
+label. These are training augmentations, not new independent S data.
+Validation windows are unchanged.
 
 A 257-entry mantissa square-root/reciprocal LUT and quarter-wave sine LUT
 (24 fractional table bits, 16 interpolation fraction bits) changed one
@@ -88,8 +98,24 @@ FPGA synthesis are still required. See
 
 `trainGeometryClassifier.py` also reports, for the 299 validation recordings, the longest run of the true shape and of
 a wrong shape when the window slides over each whole recording (a shape is confirmed after 27 equal predictions).
-Training with real recorded context around the originals instead of zero-motion padding was tried (six seeds) and did
-not beat the exported model on the continuous calibration recordings, so it was not kept.
+
+### Reproduce the checkpoint and its curve
+
+```sh
+python3 PCFiles/dataset/prepareTrainingMixture.py      # installs the pinned v2 archive in .build/
+python3 CNN_geo/trainGeometryClassifier.py --seed 8128 --output .build/geometry_classifier.npz
+python3 CNN_geo/plotTrainingCurve.py .build/geometry_classifier_training.json
+```
+
+On an NVIDIA GeForce GTX 1080 (CUDA) with PyTorch 2.7.1+cu118 and NumPy 1.26.4
+this run gives weights, scaler and metrics identical to the committed
+checkpoint, and `geometry_classifier_training.json` is the curve of that run.
+The other five seeds of the recipe also give identical weights on this setup.
+The same seed does not give the same weights on other hardware or software:
+a CPU run of seed 8128 ends at different weights (6 validation errors instead
+of 0). The training file therefore records the device, the PyTorch version and
+the SHA-256 of the dataset file next to the curve. The committed
+checkpoint and curve are the reference.
 
 ## Spiking neural network
 
