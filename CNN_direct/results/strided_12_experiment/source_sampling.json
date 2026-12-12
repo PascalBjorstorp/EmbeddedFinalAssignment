@@ -1,0 +1,56 @@
+{
+  "mixture": {
+    "counts": {
+      "O": 475,
+      "A": 4000,
+      "S": 2100
+    },
+    "fractions": {
+      "O": 0.16666666666666666,
+      "A": 0.6666666666666666,
+      "S": 0.16666666666666666
+    },
+    "steps_per_epoch": 48,
+    "clean_original": true,
+    "original_nn_rate_hz": 48.71215871960378,
+    "sampling": "source quota with replacement; class-balanced weighted draws",
+    "sampling_weight_column": "sampling_weight",
+    "synthetic_class_pool_fractions": {
+      "square": {
+        "physics": 0.7,
+        "regular": 0.2,
+        "difficult": 0.1
+      },
+      "triangle": {
+        "physics": 0.7,
+        "regular": 0.2,
+        "difficult": 0.1
+      },
+      "circle": {
+        "physics": 1.0
+      }
+    },
+    "validation": "unchanged original-only holdout",
+    "reference_temporal_experiment": {
+      "accuracy": 0.9851111111111112,
+      "previous_accuracy": 0.9843333333333333,
+      "validation_accuracy": 0.9968413229282794,
+      "seed_count": 6,
+      "parameters": 3685,
+      "cnn_macs": 62384,
+      "batch_size": 96,
+      "batch_counts": {
+        "O": 16,
+        "A": 64,
+        "S": 16
+      },
+      "development_predictions": 9000,
+      "note": "Highest measured ratio in eight-way sweep; not an independent test."
+    }
+  },
+  "draws": {
+    "O": 100352,
+    "A": 401408,
+    "S": 100352
+  }
+}

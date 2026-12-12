@@ -46,8 +46,12 @@ Vivado
 !AnalysisResults/calibrated_20261207_142139/calibration_operational.json
 
 
-# Generated CNN models, plots, and experiment results
-CNN_direct/results/
+# Ignore generated CNN results
+/CNN_direct/results/*
+
+# Keep the 12-channel experiment
+!/CNN_direct/results/strided_12_experiment/
+!/CNN_direct/results/strided_12_experiment/**
 
 
 # Direct CNN Vitis component and generated outputs.
