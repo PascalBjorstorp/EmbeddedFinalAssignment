@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
-"""Train/export the compact spatial CNN with shifted and partial gesture augmentation."""
-import argparse,json,sys
+"""Train/export the compact spatial CNN with shifted and partial gesture augmentation.
+
+Original recordings contribute real recorded motion around the gesture to the moved windows. Next to the checkpoint the
+script writes <name>_metrics.json and <name>_training.json (loss, learning rate and validation accuracy of every run,
+plotted by plotTrainingCurve.py). The same seed, data and software give the same weights and the same curve.
+Exported model: --seed 8128 with the v2 training archive."""
+import argparse,hashlib,json,sys
 from pathlib import Path
 import numpy as np
 import torch
@@ -13,8 +18,9 @@ from PCFiles.dataset.training_dataset import Dataset, DEFAULT_DATASET
 from PCFiles.dataset.source_sampler import SourceBatchSampler
 BUILD=ROOT/'.build'
 
-WINDOW_SHIFTS=(-16,-8,8,16)
-PARTIAL_SHIFTS=(-32,-48,-64,-80,32,48,64,80)
+WINDOW_SHIFTS=(-16,-12,-8,-4,4,8,12,16)
+PARTIAL_SHIFTS=(-24,-32,-40,-48,-64,-80,24,32,40,48,56,64,80)
+EVALUATION_INTERVAL=100  # validation accuracy is logged every 100 updates
 GEOMETRY_THRESHOLD=27
 MOTION_THRESHOLD=10
 
@@ -36,6 +42,19 @@ def shifted_window(q,shift):
     elif shift<0:v[:,:shift]=q[:,-shift:]
     else:v[:]=q
     return v
+
+def moved_windows(q,ids,mode,shift,streams):
+    """Windows moved by `shift` samples. Original recordings take the samples of their recorded stream around the window,
+    so a moved window holds real motion; samples beyond the recording and recordings without a stream (augmented,
+    synthetic) get zero-motion padding."""
+    out=shifted_window(q,shift)
+    for i,rid in enumerate(ids):
+        if rid in streams:
+            x,ws=streams[rid]
+            a=int(ws[mode])-shift
+            lo,hi=max(a,0),min(a+147,len(x[mode]))
+            out[i]=0;out[i,lo-a:hi-a]=x[mode][lo:hi]
+    return out
 
 def context_streams(f,ids,modes,folder):
     """Full decimated Q6 streams (mode, samples, 6) and cue window starts of the original recordings ids, from
@@ -102,18 +121,20 @@ def main():
     with np.load(dataset.path) as f:
         rates=f['nn_rate_hz']
         streams=context_streams(f,set(ids[va]),[str(m) for m in modes],args.streams)
+        context=context_streams(f,set(ids[tr&(cat=='O')]),[str(m) for m in modes],args.streams)
+        print(f'Real context for {len(context)} training and {len(streams)} validation originals')
         g=np.stack([feature_windows(f[str(m)+'_q6'],rates) for m in modes],axis=1)
-        shifted=np.stack([np.stack([feature_windows(shifted_window(f[str(m)+'_q6'][tr],s),rates[tr])
-                           for m in modes],axis=1) for s in WINDOW_SHIFTS])
+        shifted=np.stack([np.stack([feature_windows(moved_windows(f[str(m)+'_q6'][tr],ids[tr],k,s,context),rates[tr])
+                           for k,m in enumerate(modes)],axis=1) for s in WINDOW_SHIFTS])
         # Arc-length fraction from the original full 147-point reconstruction.
         # Classify truncated geometric trajectories below 60% as strokes.
         partial_modes=[];fraction_modes=[]
-        for m in modes:
+        for mi,m in enumerate(modes):
             q=f[str(m)+'_q6'][tr];r=rates[tr]
             pos=np.concatenate([geometry(q[i:i+512],r[i:i+512]) for i in range(0,len(q),512)])
             arc=np.c_[np.zeros(len(pos)),np.cumsum(np.linalg.norm(np.diff(pos,axis=1),axis=2),axis=1)]
             length=np.maximum(arc[:,-1],1e-12)
-            partial_modes.append(np.stack([feature_windows(shifted_window(q,k),r) for k in PARTIAL_SHIFTS]))
+            partial_modes.append(np.stack([feature_windows(moved_windows(q,ids[tr],mi,k,context),r) for k in PARTIAL_SHIFTS]))
             fraction_modes.append(np.stack([arc[:,146-k]/length if k>0 else (arc[:,-1]-arc[:,-k])/length for k in PARTIAL_SHIFTS]))
         partial=np.stack(partial_modes,axis=2);fractions=np.stack(fraction_modes,axis=2)
     sampler=SourceBatchSampler(np.repeat(cat[tr],3),conf['fractions'],128,args.steps,args.seed+1000,
@@ -130,7 +151,15 @@ def main():
     net=GeometryCNN().to(dev);rng=torch.Generator(device=dev).manual_seed(args.seed+1000)
     opt=torch.optim.AdamW(net.parameters(),lr=.003,weight_decay=.001)
     sched=torch.optim.lr_scheduler.CosineAnnealingLR(opt,args.steps,eta_min=.0002)
-    for batch in sampler:
+    v=torch.tensor(np.clip((g[va]-mean)/std,-10,10),device=dev)
+    def validation_confusion():
+        was_training=net.training;net.eval()
+        with torch.no_grad():pred=net(v.flatten(0,1)).reshape(-1,3,5).argmax(-1).cpu().numpy()
+        net.train(was_training)
+        return np.bincount((y[va,None]*5+pred).ravel(),minlength=25).reshape(5,5)
+    # Training curve of this run. Logging reads values only and draws no random numbers, so it does not change the weights.
+    history=dict(loss=[],learning_rate=[],validation_step=[],validation_accuracy=[])
+    for step,batch in enumerate(sampler,1):
         ix=torch.as_tensor(batch,device=dev,dtype=torch.long)
         u=torch.rand(len(ix),generator=rng,device=dev)
         j=torch.randint(len(WINDOW_SHIFTS),(len(ix),),generator=rng,device=dev)
@@ -142,13 +171,15 @@ def main():
         other=torch.where(partial_mask[:,None,None],part[k,ix],aug[j,ix])
         x=torch.where(shift_mask[:,None,None],other,z[ix])
         loss=nn.functional.cross_entropy(net(x),targets)
+        history['learning_rate'].append(opt.param_groups[0]['lr'])
         opt.zero_grad(set_to_none=True);loss.backward();opt.step();sched.step()
+        history['loss'].append(round(loss.item(),6))
+        if step%EVALUATION_INTERVAL==0 or step==args.steps:
+            cm=validation_confusion()
+            history['validation_step'].append(step);history['validation_accuracy'].append(float(np.trace(cm)/cm.sum()))
     print('Actual training source draws:',sampler.audit())
     net.eval()
-    with torch.no_grad():
-        v=torch.tensor(np.clip((g[va]-mean)/std,-10,10),device=dev)
-        pred=net(v.flatten(0,1)).reshape(-1,3,5).argmax(-1).cpu().numpy()
-    cm=np.bincount((y[va,None]*5+pred).ravel(),minlength=25).reshape(5,5)
+    cm=validation_confusion()
     print('Validation accuracy',np.trace(cm)/cm.sum(),'confusion',cm.tolist())
     label_of=dict(zip(ids,y));rate_of=dict(zip(ids,rates))
     metrics=dict(seed=args.seed,validation_accuracy=float(np.trace(cm)/cm.sum()),validation_errors=int(cm.sum()-np.trace(cm)),
@@ -157,4 +188,10 @@ def main():
     args.output.parent.mkdir(parents=True,exist_ok=True)
     save_model(net,mean,std,classes,args.output,args.seed)
     args.output.with_name(args.output.stem+'_metrics.json').write_text(json.dumps(metrics,indent=1)+'\n')
+    # The training curve belongs to this checkpoint: same seed, data and settings give the same weights and the same curve.
+    sha=hashlib.sha256();sha.update(args.dataset.read_bytes())
+    record=dict(seed=args.seed,steps=args.steps,batch_size=128,optimizer='AdamW lr 0.003 weight_decay 0.001',
+                schedule='cosine annealing to 0.0002',dataset=f'{args.dataset.parent.name}/{args.dataset.name}',dataset_sha256=sha.hexdigest(),
+                torch=torch.__version__,device=dev.type,evaluation_interval=EVALUATION_INTERVAL,**history)
+    args.output.with_name(args.output.stem+'_training.json').write_text(json.dumps(record,separators=(',',':'))+'\n')
 if __name__=='__main__':main()
